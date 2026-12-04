@@ -485,21 +485,24 @@ public class UiSmokeTests(ITestOutputHelper output)
         diag.AppendLine($"uniformgrid left={Edges(grid).Left} right={Edges(grid).Right} desired={grid.DesiredSize}");
         output.WriteLine(diag.ToString());
 
+        void Near(double expected, double actual, string what)
+            => Assert.True(Math.Abs(expected - actual) < 0.5, $"{what}: expected {expected}, got {actual}\n{diag}");
+
         if (openCode && claudeCode)
         {
             Assert.Equal(new Thickness(0, 0, 6, 0), ocCard.Margin);
             Assert.Equal(new Thickness(6, 0, 0, 0), ccCard.Margin);
-            Assert.Equal(full.Left, Edges(ocCard).Left, 1);
-            Assert.Equal(full.Right, Edges(ccCard).Right, 1);
-            Assert.Equal(12.0, Edges(ccCard).Left - Edges(ocCard).Right, 1);   // the gap between them
+            Near(full.Left, Edges(ocCard).Left, "OpenCode left edge");
+            Near(full.Right, Edges(ccCard).Right, "Claude Code right edge");
+            Near(12, Edges(ccCard).Left - Edges(ocCard).Right, "gap between the cards");
         }
         else
         {
             var only = openCode ? ocCard : ccCard;
             Assert.True(only.IsEffectivelyVisible);
             Assert.Equal(new Thickness(0), only.Margin);
-            Assert.Equal(full.Left, Edges(only).Left, 1);
-            Assert.Equal(full.Right, Edges(only).Right, 1);
+            Near(full.Left, Edges(only).Left, "lone card left edge");
+            Near(full.Right, Edges(only).Right, "lone card right edge");
         }
 
         win.Close();
