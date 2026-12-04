@@ -467,6 +467,24 @@ public class UiSmokeTests(ITestOutputHelper output)
         var ccCard = All<Border>(win).Single(b => b.Classes.Contains("claudecode"));
         var full = Edges(agentsCard);
 
+        for (var pass = 0; pass < 3; pass++)                                      // let layout settle
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            win.UpdateLayout();
+        }
+        full = Edges(agentsCard);
+        var diag = new System.Text.StringBuilder();
+        diag.AppendLine($"client {win.ClientSize} viewport {scroller.Viewport} extent {scroller.Extent} content {((Control)content).Bounds}");
+        foreach (var b in All<Border>(win).Where(b => b.Classes.Contains("card")))
+        {
+            var head = b.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text;
+            var e = Edges(b);
+            diag.AppendLine($"card '{head}' vis={b.IsEffectivelyVisible} left={e.Left} right={e.Right} margin={b.Margin} desired={b.DesiredSize}");
+        }
+        var grid = All<Avalonia.Controls.Primitives.UniformGrid>(win).Single();
+        diag.AppendLine($"uniformgrid left={Edges(grid).Left} right={Edges(grid).Right} desired={grid.DesiredSize}");
+        output.WriteLine(diag.ToString());
+
         if (openCode && claudeCode)
         {
             Assert.Equal(new Thickness(0, 0, 6, 0), ocCard.Margin);
