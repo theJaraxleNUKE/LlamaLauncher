@@ -279,8 +279,9 @@ Profiles that point at the **same** `.gguf` with different context/KV settings
 
 - **Coding agents:** at the top of **⚙ Setup**, switch on only the agents you use
   (OpenCode, Claude Code, Kilo). An agent that is switched off has no path field in
-  Setup, no status row on the main window, no GitHub tick box, and is never offered
-  when a model loads; its file is left exactly as it is. Configs from earlier versions
+  Setup, no status row or *Apply tools* button on the main window (the *C# LSP
+  diagnostics* switch, which only OpenCode uses, goes with OpenCode), no GitHub tick box,
+  and is never offered when a model loads; its file is left exactly as it is. Configs from earlier versions
   keep every agent that already had a path. When a model loads, an *Update coding
   agents?* dialog lists the picked agents with a tick box each: untick any to skip it
   for that load, or press **Skip all** to change no agent config.
@@ -422,8 +423,9 @@ when that is set) is only read, to see what is there already.
   is never removed.
 - The GitHub server is not handled here, because it carries your token. Add it with
   **Setup → Add GitHub authentication** (tick Claude Code).
-- The button needs the native Claude Code CLI (`claude.exe` on Windows). Start a new Claude Code
-  session afterwards.
+- The button is shown only while **Claude Code** is switched on under **⚙ Setup → Coding agents**
+  (like the OpenCode and Kilo buttons) and the native Claude Code CLI (`claude.exe` on Windows) is
+  found (on `PATH` or in `~/.local/bin`). It doesn't need a `settings.json` path. Start a new Claude Code session afterwards.
 
 ## Kilo (local model)
 
