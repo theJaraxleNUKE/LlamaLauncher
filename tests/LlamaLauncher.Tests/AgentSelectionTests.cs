@@ -87,4 +87,63 @@ public class AgentSelectionTests
         vm.UseKilo = true;
         Assert.True(vm.AddGitHubAuthCommand.CanExecute(null));
     }
+
+    [Fact]
+    public void ClaudeToolsButton_NeedsClaudeCodePicked_AsWellAsTheCli()
+    {
+        var vm = new MainViewModel();
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli());
+
+        Assert.True(vm.ClaudeCodeCliFound);
+        Assert.False(vm.ShowApplyClaudeTools);                       // CLI installed, Claude Code not picked
+        Assert.False(vm.ApplyClaudeToolsCommand.CanExecute(null));
+
+        vm.UseClaudeCode = true;
+        Assert.True(vm.ShowApplyClaudeTools);
+        Assert.True(vm.ApplyClaudeToolsCommand.CanExecute(null));
+
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli(installed: false));
+        Assert.False(vm.ShowApplyClaudeTools);
+        Assert.False(vm.ApplyClaudeToolsCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void PickingAgents_RaisesTheClaudeButtonAndItsCommand()
+    {
+        var vm = new MainViewModel();
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli());
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        var commandRaised = 0;
+        vm.ApplyClaudeToolsCommand.CanExecuteChanged += (_, _) => commandRaised++;
+
+        vm.UseClaudeCode = true;
+
+        Assert.Contains(nameof(MainViewModel.ShowApplyClaudeTools), raised);
+        Assert.Contains(nameof(MainViewModel.AgentToolsSubtitle), raised);
+        Assert.Contains(nameof(MainViewModel.ShowOpenCodeAndClaudeCode), raised);
+        Assert.True(commandRaised > 0);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, true, "Pick a coding agent in Setup to use these")]
+    [InlineData(true, false, false, true, "Turned on in opencode.json when you load")]
+    [InlineData(false, false, true, true, "Turned on in the Kilo config when you load")]
+    [InlineData(true, false, true, true, "Turned on in opencode.json and the Kilo config when you load")]
+    [InlineData(true, true, true, true, "Turned on in opencode.json and the Kilo config when you load")]
+    [InlineData(false, true, true, true, "Turned on in the Kilo config when you load")]
+    [InlineData(false, true, false, true, "Added to Claude Code with the button below")]
+    [InlineData(false, true, false, false, "Claude Code's claude program was not found")]
+    public void AgentToolsSubtitle_NamesOnlyThePickedAgents(bool openCode, bool claudeCode, bool kilo,
+                                                           bool claudeCli, string expected)
+    {
+        var vm = new MainViewModel();
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli(installed: claudeCli));
+        vm.UseOpenCode = openCode;
+        vm.UseClaudeCode = claudeCode;
+        vm.UseKilo = kilo;
+
+        Assert.Equal(expected, vm.AgentToolsSubtitle);
+        Assert.Equal(openCode && claudeCode, vm.ShowOpenCodeAndClaudeCode);
+    }
 }

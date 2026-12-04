@@ -326,6 +326,7 @@ public class UiSmokeTests(ITestOutputHelper output)
         vm.ConfirmConfigSync = null;                       // no dialog in a test
         var cli = new FakeClaudeToolsCli();
         vm.UseClaudeCliForTools(cli);
+        vm.UseClaudeCode = true;                           // the button belongs to a picked Claude Code
         foreach (var o in vm.McpServers) o.IsEnabled = o.Id is "playwright" or "context7";
         win.Show();
         var button = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(win)
@@ -337,6 +338,152 @@ public class UiSmokeTests(ITestOutputHelper output)
         await vm.ApplyClaudeToolsAsync();
         Assert.Equal(["add context7", "add playwright"], cli.Calls.OrderBy(c => c));
         Assert.Contains("Claude Code: MCP (user scope): 2 added", vm.LogText);
+        win.Close();
+    }
+
+    /// <summary>
+    /// Every agent's "Apply tools" button follows its switch under Setup > Coding agents. Claude
+    /// Code's used to stay on screen (and usable) whenever the claude CLI was installed, even with
+    /// Claude Code switched off, while OpenCode's and Kilo's disappeared.
+    /// </summary>
+    [AvaloniaFact]
+    public void ApplyToolsButtons_FollowTheCodingAgentsPicker()
+    {
+        var win = new LlamaLauncher.MainWindow();
+        var vm = (LlamaLauncher.ViewModels.MainViewModel)win.DataContext!;
+        vm.ConfirmConfigSync = null;
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli());  // the CLI is installed throughout
+        vm.UseOpenCode = true; vm.UseClaudeCode = true; vm.UseKilo = true;
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Button Find(string text) => All<Button>(win).Single(b => b.Content as string == text);
+        var openCode = Find("Apply tools to opencode.json now");
+        var kilo = Find("Apply tools to Kilo now");
+        var claude = Find("Apply tools to Claude Code now");
+
+        void Expect(bool oc, bool cc, bool ki)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(oc, openCode.IsEffectivelyVisible);
+            Assert.Equal(ki, kilo.IsEffectivelyVisible);
+            Assert.Equal(cc, claude.IsEffectivelyVisible);
+            Assert.Equal(oc, vm.ApplyOpenCodeFeaturesCommand.CanExecute(null));
+            Assert.Equal(ki, vm.ApplyKiloFeaturesCommand.CanExecute(null));
+            Assert.Equal(cc, vm.ApplyClaudeToolsCommand.CanExecute(null));
+        }
+
+        Expect(oc: true, cc: true, ki: true);
+
+        vm.UseClaudeCode = false;                          // the reported case
+        Expect(oc: true, cc: false, ki: true);
+        Assert.False(claude.IsEffectivelyEnabled);
+
+        vm.UseOpenCode = false;
+        vm.UseKilo = false;
+        Expect(oc: false, cc: false, ki: false);
+
+        vm.UseClaudeCode = true;                           // picking it again brings it back
+        Expect(oc: false, cc: true, ki: false);
+        Assert.True(claude.IsEffectivelyEnabled);
+
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli(installed: false));
+        Expect(oc: false, cc: false, ki: false);           // still hidden without the claude CLI
+
+        win.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ApplyClaudeTools_WithClaudeCodeNotPicked_WritesNothing()
+    {
+        var vm = new MainViewModel { ConfirmConfigSync = null };
+        var cli = new FakeClaudeToolsCli();
+        vm.UseClaudeCliForTools(cli);
+        foreach (var o in vm.McpServers) o.IsEnabled = o.Id is "playwright";
+
+        await vm.ApplyClaudeToolsAsync();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Assert.Empty(cli.Calls);
+        Assert.Contains("Claude Code: not picked under Coding agents in Setup; nothing written.", vm.LogText);
+    }
+
+    /// <summary>The C# LSP switch only reaches OpenCode, so it is shown only while OpenCode is picked.</summary>
+    [AvaloniaFact]
+    public void LspSwitch_IsShownOnlyWithOpenCode_AndTheSubtitleNamesThePickedAgents()
+    {
+        var win = new LlamaLauncher.MainWindow();
+        var vm = (LlamaLauncher.ViewModels.MainViewModel)win.DataContext!;
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli());
+        vm.UseOpenCode = true; vm.UseClaudeCode = false; vm.UseKilo = false;
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var lspLabel = All<TextBlock>(win).Single(t => t.Text == "C# LSP diagnostics");
+        var subtitle = All<TextBlock>(win).Single(t => t.Text == vm.AgentToolsSubtitle);
+        Assert.True(lspLabel.IsEffectivelyVisible);
+        Assert.Equal("Turned on in opencode.json when you load", subtitle.Text);
+
+        vm.UseOpenCode = false;
+        vm.UseKilo = true;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.False(lspLabel.IsEffectivelyVisible);
+        Assert.Equal("Turned on in the Kilo config when you load", subtitle.Text);
+
+        vm.UseKilo = false;
+        vm.UseClaudeCode = true;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Added to Claude Code with the button below", subtitle.Text);
+
+        win.Close();
+    }
+
+    /// <summary>
+    /// With only one of OpenCode and Claude Code picked, its Setup card spans the row and lines up
+    /// with the full-width cards above and below it (it used to keep a 6 px one-sided margin).
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Setup_OpenCodeAndClaudeCodeCards_LineUpWithTheOtherCards(bool openCode, bool claudeCode)
+    {
+        var vm = new MainViewModel { UseOpenCode = openCode, UseClaudeCode = claudeCode };
+        var win = new SetupWindow(vm) { Width = 1000, Height = 1200 };
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var scroller = All<ScrollViewer>(win).OrderByDescending(v => v.Extent.Height).First();
+        var content = (Visual)scroller.Content!;
+        (double Left, double Right) Edges(Control c)
+        {
+            var left = c.TranslatePoint(new Point(0, 0), content)!.Value.X;
+            return (left, left + c.Bounds.Width);
+        }
+
+        var agentsCard = All<Border>(win).Single(b => b.Classes.Contains("card")
+            && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Coding agents"));
+        var ocCard = All<Border>(win).Single(b => b.Classes.Contains("opencode"));
+        var ccCard = All<Border>(win).Single(b => b.Classes.Contains("claudecode"));
+        var full = Edges(agentsCard);
+
+        if (openCode && claudeCode)
+        {
+            Assert.Equal(new Thickness(0, 0, 6, 0), ocCard.Margin);
+            Assert.Equal(new Thickness(6, 0, 0, 0), ccCard.Margin);
+            Assert.Equal(full.Left, Edges(ocCard).Left, 1);
+            Assert.Equal(full.Right, Edges(ccCard).Right, 1);
+            Assert.Equal(12.0, Edges(ccCard).Left - Edges(ocCard).Right, 1);   // the gap between them
+        }
+        else
+        {
+            var only = openCode ? ocCard : ccCard;
+            Assert.True(only.IsEffectivelyVisible);
+            Assert.Equal(new Thickness(0), only.Margin);
+            Assert.Equal(full.Left, Edges(only).Left, 1);
+            Assert.Equal(full.Right, Edges(only).Right, 1);
+        }
+
         win.Close();
     }
 

@@ -39,6 +39,14 @@
         <Style Selector="TextBlock.danger">
             <Setter Property="Foreground" Value="{DynamicResource DangerSoftBrush}"/>
         </Style>
+        <!-- The gap between the OpenCode and Claude Code cards, only while both share the row:
+             a card on its own takes the full width and lines up with the cards above and below. -->
+        <Style Selector="Border.opencode.paired">
+            <Setter Property="Margin" Value="0,0,6,0"/>
+        </Style>
+        <Style Selector="Border.claudecode.paired">
+            <Setter Property="Margin" Value="6,0,0,0"/>
+        </Style>
     </Window.Styles>
 
     <DockPanel Margin="22,18,22,16">
@@ -290,7 +298,8 @@
                 <!-- OpenCode and Claude Code share a row; a UniformGrid gives the one left the full width when only one is picked. -->
                 <UniformGrid Rows="1" IsVisible="{Binding ShowOpenCodeOrClaudeCode}">
                     <!-- ================= OpenCode ================= -->
-                    <Border IsVisible="{Binding UseOpenCode}" Classes="card" Margin="0,0,6,0">
+                    <Border IsVisible="{Binding UseOpenCode}" Classes="card opencode"
+                            Classes.paired="{Binding ShowOpenCodeAndClaudeCode}">
                         <StackPanel>
                             <TextBlock Classes="h" Text="OpenCode" Margin="0,0,0,6"/>
 
@@ -327,7 +336,8 @@
                     </Border>
 
                     <!-- ================= Claude Code ================= -->
-                    <Border IsVisible="{Binding UseClaudeCode}" Classes="card" Margin="6,0,0,0">
+                    <Border IsVisible="{Binding UseClaudeCode}" Classes="card claudecode"
+                            Classes.paired="{Binding ShowOpenCodeAndClaudeCode}">
                         <StackPanel>
                             <TextBlock Classes="h" Text="Claude Code" Margin="0,0,0,6"/>
 

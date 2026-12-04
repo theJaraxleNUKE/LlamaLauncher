@@ -47,6 +47,32 @@ public sealed partial class MainViewModel
     /// <summary>Setup shows the OpenCode / Claude Code row when either of them is picked.</summary>
     public bool ShowOpenCodeOrClaudeCode => UseOpenCode || UseClaudeCode;
 
+    /// <summary>
+    /// Both OpenCode and Claude Code are picked, so their Setup cards share a row and keep the gap
+    /// between them. With only one picked, that card takes the whole row with no one-sided margin.
+    /// </summary>
+    public bool ShowOpenCodeAndClaudeCode => UseOpenCode && UseClaudeCode;
+
+    /// <summary>
+    /// The line under "Agent tools" on the main window: says which picked agents the MCP and LSP
+    /// switches reach. OpenCode and Kilo get them on every load; Claude Code only through its
+    /// Apply button, which needs the claude CLI.
+    /// </summary>
+    public string AgentToolsSubtitle
+    {
+        get
+        {
+            if (UseOpenCode && UseKilo) return "Turned on in opencode.json and the Kilo config when you load";
+            if (UseOpenCode) return "Turned on in opencode.json when you load";
+            if (UseKilo) return "Turned on in the Kilo config when you load";
+            if (UseClaudeCode)
+                return ClaudeCodeCliFound
+                    ? "Added to Claude Code with the button below"
+                    : "Claude Code's claude program was not found";
+            return "Pick a coding agent in Setup to use these";
+        }
+    }
+
     /// <summary>OpenCode is picked and has a config path, so it can be written.</summary>
     private bool OpenCodeReady => UseOpenCode && !string.IsNullOrWhiteSpace(OpenCodePath);
 
@@ -169,7 +195,11 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(HasAgentClients));
         OnPropertyChanged(nameof(HasNoAgentClients));
         OnPropertyChanged(nameof(ShowOpenCodeOrClaudeCode));
+        OnPropertyChanged(nameof(ShowOpenCodeAndClaudeCode));
+        OnPropertyChanged(nameof(ShowApplyClaudeTools));
+        OnPropertyChanged(nameof(AgentToolsSubtitle));
         ApplyOpenCodeFeaturesCommand?.RaiseCanExecuteChanged();
+        _applyClaudeToolsCommand?.RaiseCanExecuteChanged();
         ApplyClaudeCodeCommand?.RaiseCanExecuteChanged();
         RestoreClaudeCodeCommand?.RaiseCanExecuteChanged();
         ApplyKiloCommand?.RaiseCanExecuteChanged();
