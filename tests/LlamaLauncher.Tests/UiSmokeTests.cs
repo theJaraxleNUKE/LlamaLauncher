@@ -481,7 +481,7 @@ public class UiSmokeTests(ITestOutputHelper output)
             var e = Edges(b);
             diag.AppendLine($"card '{head}' vis={b.IsEffectivelyVisible} left={e.Left} right={e.Right} margin={b.Margin} desired={b.DesiredSize}");
         }
-        var grid = All<Avalonia.Controls.Primitives.UniformGrid>(win).Single();
+        var grid = (Control)ocCard.GetVisualParent()!;                            // the row both cards share
         diag.AppendLine($"uniformgrid left={Edges(grid).Left} right={Edges(grid).Right} desired={grid.DesiredSize}");
         output.WriteLine(diag.ToString());
 
