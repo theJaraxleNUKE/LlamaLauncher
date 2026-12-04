@@ -439,61 +439,49 @@ public class UiSmokeTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// With only one of OpenCode and Claude Code picked, its Setup card spans the row and lines up
-    /// with the full-width cards above and below it (it used to keep a 6 px one-sided margin).
+    /// With only one of OpenCode and Claude Code picked, its Setup card spans the whole content
+    /// column like the full-width cards above and below it (it used to keep a 6 px one-sided margin
+    /// and stop 6 px short). With both picked, they fill the column with a 12 px gap between them.
+    /// Uses Setup's own default width (1020 px).
     /// </summary>
     [AvaloniaTheory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void Setup_OpenCodeAndClaudeCodeCards_LineUpWithTheOtherCards(bool openCode, bool claudeCode)
+    public void Setup_OpenCodeAndClaudeCodeCards_FillTheColumn(bool openCode, bool claudeCode)
     {
         var vm = new MainViewModel { UseOpenCode = openCode, UseClaudeCode = claudeCode };
-        var win = new SetupWindow(vm) { Width = 1000, Height = 1200 };
+        var win = new SetupWindow(vm);
         win.Show();
-        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-
-        var scroller = All<ScrollViewer>(win).OrderByDescending(v => v.Extent.Height).First();
-        var content = (Visual)scroller.Content!;
-        (double Left, double Right) Edges(Control c)
-        {
-            var left = c.TranslatePoint(new Point(0, 0), content)!.Value.X;
-            return (left, left + c.Bounds.Width);
-        }
-
-        var agentsCard = All<Border>(win).Single(b => b.Classes.Contains("card")
-            && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Coding agents"));
-        var ocCard = All<Border>(win).Single(b => b.Classes.Contains("opencode"));
-        var ccCard = All<Border>(win).Single(b => b.Classes.Contains("claudecode"));
-        var full = Edges(agentsCard);
-
         for (var pass = 0; pass < 3; pass++)                                      // let layout settle
         {
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             win.UpdateLayout();
         }
-        full = Edges(agentsCard);
-        var diag = new System.Text.StringBuilder();
-        diag.AppendLine($"client {win.ClientSize} viewport {scroller.Viewport} extent {scroller.Extent} content {((Control)content).Bounds}");
-        foreach (var b in All<Border>(win).Where(b => b.Classes.Contains("card")))
+
+        var scroller = All<ScrollViewer>(win).OrderByDescending(v => v.Extent.Height).First();
+        var column = (Control)scroller.Content!;                                  // the StackPanel of cards
+        (double Left, double Right) Edges(Control c)
         {
-            var head = b.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text;
-            var e = Edges(b);
-            diag.AppendLine($"card '{head}' vis={b.IsEffectivelyVisible} left={e.Left} right={e.Right} margin={b.Margin} desired={b.DesiredSize}");
+            var left = c.TranslatePoint(new Point(0, 0), column)!.Value.X;
+            return (left, left + c.Bounds.Width);
         }
-        var grid = (Control)ocCard.GetVisualParent()!;                            // the row both cards share
-        diag.AppendLine($"uniformgrid left={Edges(grid).Left} right={Edges(grid).Right} desired={grid.DesiredSize}");
-        output.WriteLine(diag.ToString());
 
+        var ocCard = All<Border>(win).Single(b => b.Classes.Contains("opencode"));
+        var ccCard = All<Border>(win).Single(b => b.Classes.Contains("claudecode"));
+        var width = column.Bounds.Width;
+        var layout = $"window {win.ClientSize.Width}, column {width}, OpenCode {Edges(ocCard)} margin {ocCard.Margin}, " +
+                     $"Claude Code {Edges(ccCard)} margin {ccCard.Margin}";
         void Near(double expected, double actual, string what)
-            => Assert.True(Math.Abs(expected - actual) < 0.5, $"{what}: expected {expected}, got {actual}\n{diag}");
+            => Assert.True(Math.Abs(expected - actual) < 0.5, $"{what}: expected {expected}, got {actual} ({layout})");
 
+        Assert.Equal(1020.0, win.ClientSize.Width);
         if (openCode && claudeCode)
         {
             Assert.Equal(new Thickness(0, 0, 6, 0), ocCard.Margin);
             Assert.Equal(new Thickness(6, 0, 0, 0), ccCard.Margin);
-            Near(full.Left, Edges(ocCard).Left, "OpenCode left edge");
-            Near(full.Right, Edges(ccCard).Right, "Claude Code right edge");
+            Near(0, Edges(ocCard).Left, "OpenCode left edge");
+            Near(width, Edges(ccCard).Right, "Claude Code right edge");
             Near(12, Edges(ccCard).Left - Edges(ocCard).Right, "gap between the cards");
         }
         else
@@ -501,8 +489,8 @@ public class UiSmokeTests(ITestOutputHelper output)
             var only = openCode ? ocCard : ccCard;
             Assert.True(only.IsEffectivelyVisible);
             Assert.Equal(new Thickness(0), only.Margin);
-            Near(full.Left, Edges(only).Left, "lone card left edge");
-            Near(full.Right, Edges(only).Right, "lone card right edge");
+            Near(0, Edges(only).Left, "lone card left edge");
+            Near(width, Edges(only).Right, "lone card right edge");
         }
 
         win.Close();
