@@ -19,6 +19,7 @@ namespace LlamaLauncher.Services;
 /// <param name="SlidingWindow">Sliding-window size in tokens, or 0 when the model has none.</param>
 /// <param name="ExpertCount">Number of experts for MoE models, otherwise 0.</param>
 /// <param name="Tensors">Every weight tensor's name and size in the file, or null if the table couldn't be read.</param>
+/// <param name="TrainedContext">The model's trained context (<c>{arch}.context_length</c>) in tokens, or 0 when the header doesn't say.</param>
 /// <remarks>
 /// For looped models (layers <c>loop.start</c> to <c>loop.end</c> run <c>loop.count</c> times per
 /// token, as in Inkling 2), each extra pass has its own KV cache slots, so those layers are
@@ -33,7 +34,8 @@ public sealed record GgufInfo(
     long SwaValueElementsPerToken,
     int SlidingWindow,
     int ExpertCount,
-    IReadOnlyList<GgufTensor>? Tensors = null)
+    IReadOnlyList<GgufTensor>? Tensors = null,
+    int TrainedContext = 0)
 {
     public bool IsMoe => ExpertCount > 1;
 }
@@ -284,7 +286,9 @@ public static class GgufInfoReader
         }
 
         var experts = (int)Scalar("expert_count");
-        return new GgufInfo(arch, blocks, fullK, fullV, swaK, swaV, window, experts);
+        var trained = Scalar("context_length");
+        var trainedContext = trained is > 0 and <= int.MaxValue ? (int)trained : 0;
+        return new GgufInfo(arch, blocks, fullK, fullV, swaK, swaV, window, experts, TrainedContext: trainedContext);
     }
 
     private static bool IsInteresting(string key)
@@ -295,7 +299,7 @@ public static class GgufInfoReader
             return false;
 
         var name = key[(dot + 1)..];
-        return name is "block_count" or "embedding_length" or "expert_count" or "full_attention_interval"
+        return name is "block_count" or "context_length" or "embedding_length" or "expert_count" or "full_attention_interval"
             or "attention.head_count" or "attention.head_count_kv" or "attention.key_length"
             or "attention.value_length" or "attention.sliding_window" or "attention.sliding_window_pattern"
             or "loop.start" or "loop.end" or "loop.count";

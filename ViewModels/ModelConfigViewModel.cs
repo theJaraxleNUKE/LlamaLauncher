@@ -204,10 +204,11 @@ public sealed class ModelConfigViewModel : ObservableObject
     // ---- Quick tune helpers -------------------------------------------------
     // The main window's Quick tune panel edits these; they write the real fields above.
 
-    private static readonly int[] ContextPresets = { 32768, 65536, 131072, 262144 };
+    /// <summary>Quick tune context segments in display order: 32K, 64K, 128K, 256K, 512K, 1M.</summary>
+    internal static readonly int[] ContextPresets = { 32768, 65536, 131072, 262144, 524288, 1048576 };
     private static readonly string[] KvTypes = { "q4_0", "q8_0", "f16" };
 
-    /// <summary>0..3 for 32K/64K/128K/256K, or -1 for any other context size.</summary>
+    /// <summary>0..5 for 32K/64K/128K/256K/512K/1M, or -1 for any other context size.</summary>
     public int ContextPresetIndex
     {
         get => Array.IndexOf(ContextPresets, _contextSize);

@@ -422,6 +422,7 @@ public sealed partial class MainViewModel
         item.ContextLabel = ModelNaming.ContextLabel(cfg.ContextSize);
         item.ExtraChip = CpuExpertChip(cfg, info);
         item.FileSizeGb = FileBytes(ModelPath(cfg.FileName)) / (1024d * 1024 * 1024);
+        var contextWarning = ModelNaming.ContextBeyondTrainingWarning(cfg.ContextSize, info?.TrainedContext ?? 0, cfg.ExtraArgs);
 
         ApplyFit(EstimateFor(cfg),
             (w, c, cap, label, text, fits, tight, over, tip) =>
@@ -434,7 +435,7 @@ public sealed partial class MainViewModel
                 item.Fits = fits;
                 item.IsTight = tight;
                 item.IsOver = over;
-                item.FitTooltip = tip;
+                item.FitTooltip = contextWarning.Length > 0 ? tip + "\n\n" + contextWarning : tip;
             });
     }
 
@@ -515,6 +516,10 @@ public sealed partial class MainViewModel
     private bool _editorFitTight;
     public bool EditorFitTight { get => _editorFitTight; private set => SetProperty(ref _editorFitTight, value); }
 
+    private string _editorContextWarning = string.Empty;
+    /// <summary>Shown under Quick tune's context choices when the context is past the model's trained length.</summary>
+    public string EditorContextWarning { get => _editorContextWarning; private set => SetProperty(ref _editorContextWarning, value); }
+
     private string _commandPreview = string.Empty;
     public string CommandPreview { get => _commandPreview; private set => SetProperty(ref _commandPreview, value); }
 
@@ -529,6 +534,7 @@ public sealed partial class MainViewModel
             Telemetry.SetStoppedModel("No model selected", "Pick one in the Garage", 0);
             EditorFitText = string.Empty;
             EditorFitDetail = string.Empty;
+            EditorContextWarning = string.Empty;
             CommandPreview = string.Empty;
             SyncEditorGpuOptions();
             if (IsTuneSheetOpen) IsTuneSheetOpen = false;
@@ -545,6 +551,9 @@ public sealed partial class MainViewModel
             Editor.IsConfigured ? "not loaded" : "not set up yet"
         }.Where(s => !string.IsNullOrEmpty(s)));
         Telemetry.SetStoppedModel(Editor.ProfileName, detail, cfg.ContextSize);
+
+        EditorContextWarning = ModelNaming.ContextBeyondTrainingWarning(
+            cfg.ContextSize, CachedInfo(cfg.FileName)?.TrainedContext ?? 0, cfg.ExtraArgs);
 
         var fit = EstimateFor(cfg);
         var measured = fit.Measured;
