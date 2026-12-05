@@ -834,7 +834,9 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
     }
 
     private static string FormatTokens(int tokens)
-        => tokens >= 1000 ? (tokens / 1000.0).ToString("0.0", Ci) + "K" : tokens.ToString(Ci);
+        => tokens >= 1_000_000 ? (tokens / 1_000_000.0).ToString("0.00", Ci) + "M"
+         : tokens >= 1000 ? (tokens / 1000.0).ToString("0.0", Ci) + "K"
+         : tokens.ToString(Ci);
 
     private static string Ago(DateTime utc)
     {

@@ -438,7 +438,12 @@
                             <ListBoxItem Content="64K"/>
                             <ListBoxItem Content="128K"/>
                             <ListBoxItem Content="256K"/>
+                            <ListBoxItem Content="512K"/>
+                            <ListBoxItem Content="1M"/>
                         </ListBox>
+                        <TextBlock Classes="sub" Text="{Binding EditorContextWarning}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource WarnBrush}"
+                                   IsVisible="{Binding EditorContextWarning, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
                     </StackPanel>
 
                     <StackPanel Spacing="6">

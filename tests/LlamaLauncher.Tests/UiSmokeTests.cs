@@ -316,6 +316,25 @@ public class UiSmokeTests(ITestOutputHelper output)
         win.Close();
     }
 
+    // ---- Quick tune: context segments ----
+
+    /// <summary>The Context segments in Quick tune line up one-for-one with the editor's presets, 512K and 1M included.</summary>
+    [AvaloniaFact]
+    public void QuickTune_ContextSegments_MatchThePresets_Including512KAnd1M()
+    {
+        var win = new LlamaLauncher.MainWindow();
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var seg = All<ListBox>(win).Single(l => l.Classes.Contains("seg")
+            && l.Items.OfType<ListBoxItem>().Any(i => i.Content as string == "1M"));
+        var labels = seg.Items.OfType<ListBoxItem>().Select(i => i.Content as string ?? "").ToArray();
+
+        Assert.Equal(["32K", "64K", "128K", "256K", "512K", "1M"], labels);
+        Assert.Equal(ModelConfigViewModel.ContextPresets.Select(ModelNaming.ContextLabel), labels);
+        win.Close();
+    }
+
     // ---- Agent tools: Claude Code button ----
 
     [AvaloniaFact]

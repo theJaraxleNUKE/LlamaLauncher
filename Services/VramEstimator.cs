@@ -172,11 +172,39 @@ public static class ModelNaming
         return char.ToUpperInvariant(word[0]) + word[1..];
     }
 
-    /// <summary>"128K", "64K", "32K"... for a context size in tokens.</summary>
+    /// <summary>"1M", "512K", "128K", "32K"... for a context size in tokens.</summary>
     public static string ContextLabel(int tokens)
     {
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
         if (tokens <= 0) return "default ctx";
-        if (tokens % 1024 == 0) return $"{tokens / 1024}K";
-        return tokens >= 10000 ? $"{tokens / 1000.0:0.#}K" : tokens.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (tokens % 1024 == 0)
+        {
+            var k = tokens / 1024;
+            // 1048576 is "1M", 1572864 "1.5M"; 1280K and other odd multiples stay in K.
+            if (k >= 1024 && k % 512 == 0) return (k / 1024d).ToString("0.#", ci) + "M";
+            return k.ToString(ci) + "K";
+        }
+        if (tokens >= 1_000_000) return (tokens / 1_000_000d).ToString("0.#", ci) + "M";
+        return tokens >= 10000 ? (tokens / 1000d).ToString("0.#", ci) + "K" : tokens.ToString(ci);
+    }
+
+    /// <summary>
+    /// A warning when <paramref name="contextSize"/> is past the context the model was trained on
+    /// (<paramref name="trainedContext"/>, from the GGUF header), otherwise an empty string.
+    /// llama-server still starts, but without RoPE/YaRN scaling the model degrades past that point.
+    /// No warning when <paramref name="extraArgs"/> already sets RoPE scaling.
+    /// </summary>
+    public static string ContextBeyondTrainingWarning(int contextSize, int trainedContext, string? extraArgs = null)
+    {
+        if (contextSize <= 0 || trainedContext <= 0 || contextSize <= trainedContext) return string.Empty;
+        if (!string.IsNullOrEmpty(extraArgs)
+            && (extraArgs.Contains("--rope-scal", StringComparison.OrdinalIgnoreCase)
+                || extraArgs.Contains("--yarn-", StringComparison.OrdinalIgnoreCase)))
+            return string.Empty;
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var factor = Math.Ceiling(contextSize * 100d / trainedContext) / 100d;
+        return $"{ContextLabel(contextSize)} is past this model's trained {ContextLabel(trainedContext)} context. " +
+               $"Add RoPE scaling in Extra args (--rope-scaling yarn --rope-scale {factor.ToString("0.##", ci)} " +
+               $"--yarn-orig-ctx {trainedContext.ToString(ci)}) or expect quality to drop past {ContextLabel(trainedContext)}.";
     }
 }

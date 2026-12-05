@@ -149,7 +149,12 @@ Garage tiles show how many GPUs a profile spreads over.
   are **hidden** (the log says how many). Download the file and press
   **Rescan models**, and the profile appears ready to load.
 - **Quick tune** on the right edits the common settings (context, KV cache type, GPU
-  layers, thinking level, speculative decoding). **Open full tune sheet** slides in
+  layers, thinking level, speculative decoding). Context has one-click choices from
+  32K up to 512K and 1M; any other size can be typed in the tune sheet. When the
+  context is past the model's trained length (read from the GGUF header), a warning
+  under the choices gives the `--rope-scaling yarn` arguments to add to Extra args;
+  the Claude Code, OpenCode and Kilo syncs pass the full window on (Claude Code's
+  auto-compact window tops out at 1,000,000). **Open full tune sheet** slides in
   every flag, grouped into sections, with a memory estimate and the exact
   `llama-server` command line (with a Copy button).
 - The round **Load** button in the middle of the cluster starts `llama-server` with
