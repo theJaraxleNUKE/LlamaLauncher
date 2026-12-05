@@ -278,6 +278,36 @@ public partial class MainWindow : Window
         _logScroller.Offset = new Vector(_logScroller.Offset.X, maxY);
     }
 
+    /// <summary>Share menu: copies the Releases page link.</summary>
+    private async void CopyShareLink_Click(object? sender, RoutedEventArgs e)
+        => await CopyShareTextAsync(LlamaLauncher.Services.ShareLinks.ReleasesUrl, "Copy share link");
+
+    /// <summary>Share menu: copies a one-line pitch plus the Releases page link, for chats and forums.</summary>
+    private async void CopyShareMessage_Click(object? sender, RoutedEventArgs e)
+        => await CopyShareTextAsync(LlamaLauncher.Services.ShareLinks.Message, "Copy share message");
+
+    private async Task CopyShareTextAsync(string text, string action)
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) return;
+
+            await clipboard.SetTextAsync(text);
+
+            // Brief confirmation over the Share button.
+            var note = this.FindControl<Border>("ShareCopiedNote");
+            if (note is null) return;
+            note.IsVisible = true;
+            await Task.Delay(1500);
+            note.IsVisible = false;
+        }
+        catch (Exception ex)
+        {
+            _viewModel.ReportUiError(action, ex);
+        }
+    }
+
     /// <summary>Opens the gear Setup window (paths, Claude Code, updates). Saves when it closes.</summary>
     private async void Setup_Click(object? sender, RoutedEventArgs e)
     {

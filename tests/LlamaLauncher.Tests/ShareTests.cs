@@ -1,0 +1,121 @@
+using System;
+using System.IO;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
+using LlamaLauncher.Services;
+using LlamaLauncher.ViewModels;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace LlamaLauncher.Tests;
+
+/// <summary>The top-bar Share button and the links it builds.</summary>
+public class ShareTests(ITestOutputHelper output)
+{
+    private const string Releases = "https://github.com/theJaraxleNUKE/LlamaLauncher/releases";
+
+    [Fact]
+    public void ReleasesUrl_IsTheGitHubReleasesPage()
+        => Assert.Equal(Releases, ShareLinks.ReleasesUrl);
+
+    [Fact]
+    public void Message_EndsWithTheLink()
+    {
+        Assert.StartsWith(ShareLinks.Pitch, ShareLinks.Message);
+        Assert.EndsWith(Releases, ShareLinks.Message);
+    }
+
+    [Theory]
+    [InlineData("x")]
+    [InlineData("reddit")]
+    [InlineData("linkedin")]
+    public void WebShareLinks_AreHttps_AndCarryTheEscapedReleasesUrl(string target)
+    {
+        var url = target switch
+        {
+            "x" => ShareLinks.XUrl,
+            "reddit" => ShareLinks.RedditUrl,
+            _ => ShareLinks.LinkedInUrl,
+        };
+
+        var uri = new Uri(url);
+        Assert.Equal(Uri.UriSchemeHttps, uri.Scheme);
+        Assert.Contains("url=" + Uri.EscapeDataString(Releases), uri.Query);
+        Assert.DoesNotContain(" ", url);
+    }
+
+    [Fact]
+    public void EmailLink_HasSubjectAndBody_WithTheLink()
+    {
+        var url = ShareLinks.EmailUrl;
+        Assert.StartsWith("mailto:?subject=", url);
+        Assert.Contains("&body=", url);
+        Assert.DoesNotContain(" ", url);
+
+        var body = Uri.UnescapeDataString(url[(url.IndexOf("&body=", StringComparison.Ordinal) + 6)..]);
+        Assert.Contains(Releases, body);
+        Assert.Contains(ShareLinks.Pitch, body);
+    }
+
+    [Fact]
+    public void ViewModel_ExposesTheShareCommands()
+    {
+        var vm = new MainViewModel();
+        Assert.Equal(Releases, vm.ShareUrl);
+        Assert.NotNull(vm.ShareByEmailCommand);
+        Assert.NotNull(vm.ShareOnXCommand);
+        Assert.NotNull(vm.ShareOnRedditCommand);
+        Assert.NotNull(vm.ShareOnLinkedInCommand);
+        Assert.NotNull(vm.OpenReleasesPageCommand);
+    }
+
+    /// <summary>The Share button sits at the top right, right of the gear, and its menu lists every option.</summary>
+    [AvaloniaFact]
+    public void ShareButton_IsTopRight_AndItsMenuListsTheOptions()
+    {
+        var win = new LlamaLauncher.MainWindow { Width = 1600, Height = 1000 };
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var share = win.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ShareButton");
+        var shareTopLeft = share.TranslatePoint(new Point(0, 0), win)!.Value;
+        Assert.True(shareTopLeft.Y < 60, $"Share button should be in the top bar (y = {shareTopLeft.Y}).");
+        Assert.True(shareTopLeft.X + share.Bounds.Width > win.Bounds.Width - 80,
+            $"Share button should be at the right edge (right = {shareTopLeft.X + share.Bounds.Width}, window = {win.Bounds.Width}).");
+
+        // Rightmost button in the top bar: nothing else starts further right on the same row.
+        var topButtons = win.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.TranslatePoint(new Point(0, 0), win)!.Value.Y < 60)
+            .ToList();
+        Assert.All(topButtons, b => Assert.True(b.TranslatePoint(new Point(0, 0), win)!.Value.X <= shareTopLeft.X));
+
+        var flyout = Assert.IsType<MenuFlyout>(share.Flyout);
+        var headers = flyout.Items.OfType<MenuItem>().Select(i => i.Header as string ?? "").ToList();
+        Assert.Contains("Copy link", headers);
+        Assert.Contains("Copy message and link", headers);
+        Assert.Contains("Send by e-mail…", headers);
+        Assert.Contains("Post on X", headers);
+        Assert.Contains("Post on Reddit", headers);
+        Assert.Contains("Share on LinkedIn", headers);
+        Assert.Contains("Open the Releases page", headers);
+
+        var vm = (MainViewModel)win.DataContext!;
+        Assert.Same(vm.ShareOnXCommand, flyout.Items.OfType<MenuItem>().Single(i => i.Header as string == "Post on X").Command);
+
+        Directory.CreateDirectory(UiSmokeTests.ShotDir);
+        var path = Path.Combine(UiSmokeTests.ShotDir, "share-topbar.png");
+        win.CaptureRenderedFrame()!.Save(path);
+        output.WriteLine("screenshot: " + path);
+
+        share.Flyout!.ShowAt(share);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var menuPath = Path.Combine(UiSmokeTests.ShotDir, "share-menu.png");
+        win.CaptureRenderedFrame()!.Save(menuPath);
+        output.WriteLine("screenshot: " + menuPath);
+        share.Flyout.Hide();
+        win.Close();
+    }
+}

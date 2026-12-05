@@ -149,6 +149,37 @@
                             ToolTip.Tip="Setup: graphics cards, coding agents (OpenCode, Claude Code, Kilo), llama.cpp paths, live gauges, GitHub, push notifications and updates">
                         <PathIcon Data="{StaticResource GearIcon}" Width="18" Height="18"/>
                     </Button>
+                    <!-- Share: sends people a link to the GitHub Releases page. -->
+                    <Panel>
+                        <Button x:Name="ShareButton" Height="36" Padding="10,0,12,0"
+                                ToolTip.Tip="Share Llama Launcher: send someone a link to the download page on GitHub">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <PathIcon Data="{StaticResource ShareIcon}" Width="16" Height="16"/>
+                                <TextBlock Text="Share" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Button.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuItem Header="{Binding ShareUrl}" IsEnabled="False"/>
+                                    <Separator/>
+                                    <MenuItem Header="Copy link" Click="CopyShareLink_Click"/>
+                                    <MenuItem Header="Copy message and link" Click="CopyShareMessage_Click"/>
+                                    <MenuItem Header="Send by e-mail…" Command="{Binding ShareByEmailCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="Post on X" Command="{Binding ShareOnXCommand}"/>
+                                    <MenuItem Header="Post on Reddit" Command="{Binding ShareOnRedditCommand}"/>
+                                    <MenuItem Header="Share on LinkedIn" Command="{Binding ShareOnLinkedInCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="Open the Releases page" Command="{Binding OpenReleasesPageCommand}"/>
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <!-- Brief "Link copied" note, drawn over the button so the top bar doesn't shift. -->
+                        <Border x:Name="ShareCopiedNote" IsVisible="False" IsHitTestVisible="False"
+                                Background="{DynamicResource AccentBrush}" CornerRadius="4">
+                            <TextBlock Text="Copied" Foreground="#1A2232" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Panel>
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
