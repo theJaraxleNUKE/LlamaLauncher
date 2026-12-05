@@ -61,6 +61,7 @@ public sealed partial class MainViewModel : ObservableObject
             _ => Editor is not null && !string.IsNullOrWhiteSpace(Editor.FileName));
         InitializeUpdateCommands();
         InitializeClusterCommands();
+        InitializeAutoTune();
         InitializeGpuCommands();
         InitializePushCommands();
 
@@ -68,6 +69,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             AppendLog(line);
             Telemetry.OnLogLine(line);
+            _memoryLog.Feed(line);
         });
         _launcher.Exited += code => Dispatch(() =>
         {
@@ -1018,6 +1020,7 @@ public sealed partial class MainViewModel : ObservableObject
             var rig = LaunchRig(); // GPUs the profile names but the machine lacks are left out of the launch
             _starting = true;
             RaiseCommands();
+            BeginMemoryLog(cfg);
             try
             {
                 await Task.Run(() => _launcher.Start(serverPath, cfg, modelsFolder, rig));

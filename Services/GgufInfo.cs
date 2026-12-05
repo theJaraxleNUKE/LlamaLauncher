@@ -20,6 +20,14 @@ namespace LlamaLauncher.Services;
 /// <param name="ExpertCount">Number of experts for MoE models, otherwise 0.</param>
 /// <param name="Tensors">Every weight tensor's name and size in the file, or null if the table couldn't be read.</param>
 /// <param name="TrainedContext">The model's trained context (<c>{arch}.context_length</c>) in tokens, or 0 when the header doesn't say.</param>
+/// <param name="LoopStart">First looped layer (<c>loop.start</c>), or 0 when the model has no loop.</param>
+/// <param name="LoopEnd">One past the last looped layer (<c>loop.end</c>), or 0 when the model has no loop.</param>
+/// <param name="LoopCount">How many times the looped layers run per token (<c>loop.count</c>); 1 without a loop.</param>
+/// <param name="MtpLayers">Multi-token-prediction layers (<c>nextn_predict_layers</c>), which draft-mtp speculative decoding needs; 0 when none.</param>
+/// <param name="ExpertUsedCount">Experts used per token (<c>expert_used_count</c>) for MoE models, otherwise 0.</param>
+/// <param name="MaxLayerKvElements">K+V elements one token takes in the largest full-context attention layer (one pass).
+/// The compute buffer holds a copy of one layer's cache while attention runs, so it grows with this times the context.</param>
+/// <param name="HeadCount">Attention (query) heads per layer; sizes the attention matrix when flash attention is off.</param>
 /// <remarks>
 /// For looped models (layers <c>loop.start</c> to <c>loop.end</c> run <c>loop.count</c> times per
 /// token, as in Inkling 2), each extra pass has its own KV cache slots, so those layers are
@@ -35,9 +43,22 @@ public sealed record GgufInfo(
     int SlidingWindow,
     int ExpertCount,
     IReadOnlyList<GgufTensor>? Tensors = null,
-    int TrainedContext = 0)
+    int TrainedContext = 0,
+    int LoopStart = 0,
+    int LoopEnd = 0,
+    int LoopCount = 1,
+    int MtpLayers = 0,
+    int ExpertUsedCount = 0,
+    long MaxLayerKvElements = 0,
+    int HeadCount = 0)
 {
     public bool IsMoe => ExpertCount > 1;
+
+    /// <summary>True when layers <see cref="LoopStart"/> to <see cref="LoopEnd"/> run more than once per token (Inkling 2).</summary>
+    public bool HasLoop => LoopCount > 1 && LoopStart >= 0 && LoopStart < LoopEnd && LoopEnd <= BlockCount;
+
+    /// <summary>How many times layer <paramref name="layer"/> runs per token: <see cref="LoopCount"/> inside the loop, otherwise 1.</summary>
+    public int Passes(int layer) => HasLoop && layer >= LoopStart && layer < LoopEnd ? LoopCount : 1;
 }
 
 /// <summary>One weight tensor in a GGUF file and the bytes it occupies.</summary>
@@ -275,20 +296,32 @@ public static class GgufInfoReader
         var loopCount = (int)Scalar("loop.count");
         var hasLoop = loopCount > 1 && loopStart >= 0 && loopStart < loopEnd && loopEnd <= blocks;
 
-        long fullK = 0, fullV = 0, swaK = 0, swaV = 0;
+        long fullK = 0, fullV = 0, swaK = 0, swaV = 0, maxLayerKv = 0;
         for (var l = 0; l < blocks; l++)
         {
             var passes = hasLoop && l >= loopStart && l < loopEnd ? loopCount : 1;
             var k = kvHeads[l] * keyLength * passes;
             var v = kvHeads[l] * valueLength * passes;
             if (isSwa[l]) { swaK += k; swaV += v; }
-            else { fullK += k; fullV += v; }
+            else
+            {
+                fullK += k;
+                fullV += v;
+                maxLayerKv = Math.Max(maxLayerKv, kvHeads[l] * (keyLength + valueLength));
+            }
         }
 
         var experts = (int)Scalar("expert_count");
         var trained = Scalar("context_length");
         var trainedContext = trained is > 0 and <= int.MaxValue ? (int)trained : 0;
-        return new GgufInfo(arch, blocks, fullK, fullV, swaK, swaV, window, experts, TrainedContext: trainedContext);
+        return new GgufInfo(arch, blocks, fullK, fullV, swaK, swaV, window, experts, TrainedContext: trainedContext,
+            LoopStart: hasLoop ? loopStart : 0,
+            LoopEnd: hasLoop ? loopEnd : 0,
+            LoopCount: hasLoop ? loopCount : 1,
+            MtpLayers: (int)Math.Clamp(Scalar("nextn_predict_layers"), 0, blocks),
+            ExpertUsedCount: (int)Math.Clamp(Scalar("expert_used_count"), 0, Math.Max(0, experts)),
+            MaxLayerKvElements: maxLayerKv,
+            HeadCount: (int)Math.Clamp(heads, 0, 4096));
     }
 
     private static bool IsInteresting(string key)
@@ -302,7 +335,7 @@ public static class GgufInfoReader
         return name is "block_count" or "context_length" or "embedding_length" or "expert_count" or "full_attention_interval"
             or "attention.head_count" or "attention.head_count_kv" or "attention.key_length"
             or "attention.value_length" or "attention.sliding_window" or "attention.sliding_window_pattern"
-            or "loop.start" or "loop.end" or "loop.count";
+            or "loop.start" or "loop.end" or "loop.count" or "nextn_predict_layers" or "expert_used_count";
     }
 
     private static bool IsInteger(uint type) => type is 0 or 1 or 2 or 3 or 4 or 5 or 7 or 10 or 11;

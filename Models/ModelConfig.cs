@@ -92,6 +92,19 @@ public sealed class ModelConfig
     /// <summary>Any additional flags appended verbatim to the command line.</summary>
     public string ExtraArgs { get; set; } = string.Empty;
 
+    // ---- Auto-tune (not passed to llama-server) ------------------------------
+    /// <summary>
+    /// The hardware auto-tune last tuned this profile for (<see cref="Services.HardwareProfile.Signature"/>, such as
+    /// "RTX 5070 Ti 16 GB"). Empty when the profile was never auto-tuned. When the machine's cards differ,
+    /// Quick tune offers to tune again.
+    /// </summary>
+    public string TunedFor { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Settings auto-tune must keep, as <see cref="Services.TuneLocks"/> names ("Context, Threads"). Empty = none.
+    /// </summary>
+    public string AutoTuneLocks { get; set; } = string.Empty;
+
     /// <summary>All fields are value types or immutable strings, so a shallow clone is a full copy.</summary>
     public ModelConfig Clone() => (ModelConfig)MemberwiseClone();
 }

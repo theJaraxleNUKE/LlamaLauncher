@@ -109,9 +109,11 @@ and press F5. On Linux/macOS `dotnet run` (or your IDE of choice) is all you nee
   `AppContext.BaseDirectory`) and scans the **models folder** for `*.gguf` files.
 - Every profile is a tile in the **Garage** along the bottom: family, quantisation,
   context size and a bar showing whether it fits on your GPU. The bar is an
-  **estimate** (file size plus the KV cache for the profile's context, read from the
-  GGUF header) until the profile has run; after that it shows the memory actually
-  used. Filter by *Fits the card* or *Needs setup*, or search.
+  **estimate** (the weights the profile puts on the GPU, the KV cache and compute
+  buffers for its context, all read from the GGUF header) measured against the memory
+  **left free** on the card after Windows, the desktop and other programs, until the
+  profile has run; after that it shows the memory actually used. Filter by *Fits the
+  card* or *Needs setup*, or search.
 - The card sizes come from **⚙ Setup → Graphics cards**. Leave *Detect
   automatically* on to use every GPU `nvidia-smi` reports, or turn it off and list
   your cards: one line per card model (GeForce RTX 20 to 50 series, desktop and
@@ -162,6 +164,65 @@ Garage tiles show how many GPUs a profile spreads over.
   profile runs, and **Switch** when another one is selected.
 - The **Server output** bar at the bottom shows the latest line; click it to open the
   full log over the Garage. **Copy log** puts all of it on the clipboard.
+
+### Auto-tune
+
+The best settings depend on the card as much as on the model: a 12 GB card, a 16 GB
+card and a 4 × 96 GB workstation want different context sizes, KV cache types and
+weight placement for the same file. **Auto-tune** in Quick tune works them out for
+the selected model on this PC and shows up to three cards:
+
+| Card | What it optimises for |
+|---|---|
+| **Fastest** | Generation speed, with at least 64K of context |
+| **Balanced** (recommended) | The fastest layout with at least 128K of context (more when it costs no speed) |
+| **Longest context** | The most context that still runs at half the Balanced speed or better |
+
+Each card shows the context, cache type and placement, the memory it needs against
+what's free, an estimated speed relative to the whole model on the GPU, and **Why**
+(one line per setting). **Apply** puts the settings into the selected profile (Save
+or Load keeps them); **Save as new** adds a profile next to it instead.
+
+How it decides:
+
+- It reads the model's GGUF header: every tensor's size, the attention layout
+  (full-context and sliding-window layers), looped layers (Inkling 2 runs layers 6-17
+  three times per token), the expert count and multi-token-prediction layers. It reads
+  the GPUs and the memory other programs use on them from `nvidia-smi`, and the CPU's
+  performance cores and the system RAM.
+- It tries every combination of context size (up to the model's trained context),
+  KV cache type (`f16`, `q8_0`, `q4_0`), weight placement and GPU set, estimates each
+  with the same formulas as the fit bar, and keeps those that leave 6.5% of the free
+  memory unused.
+- **MoE models** keep every layer on the GPU and move expert weights to RAM one layer
+  at a time, with one `-ot` pattern naming the layers. Layers that do the least work
+  per byte go first: a layer that runs once before a looped one, and the larger Q8_0
+  layers before the rest. When a looped layer's experts are in RAM it adds
+  `--no-op-offload`, because otherwise llama.cpp copies them back into VRAM for prompt
+  processing and nothing is saved. **Dense models** lower GPU layers instead.
+- Threads are set to the performance-core count. `draft-mtp` speculative decoding is
+  turned on only when the model has MTP layers. Sampling, the chat template, the alias,
+  the port and any other extra arguments are left as they are.
+- **Keep my own settings for** (Context, KV cache, Placement, Threads, GPUs) stops
+  auto-tune changing those for this profile.
+
+Two checks keep the estimate honest:
+
+- If the llama.cpp build has `llama-fit-params` next to `llama-server` (current
+  releases do), each card is checked with it: llama.cpp reads the model and the free GPU
+  memory without loading any weights and reports how much it would use. A card with
+  less than 400 MiB spare is marked, and auto-tune runs again keeping the shortfall free.
+  This needs the GPU memory free, so stop a running model first.
+- After every load, llama.cpp's own memory breakdown (weights, KV cache, compute
+  buffers per GPU) is saved with the run history and compared with the estimate in the
+  server output. Later estimates for that model file, in auto-tune and the Garage, use
+  the measured compute buffer.
+
+New models found in the models folder are auto-tuned (Balanced) in the background, so
+their first settings fit the machine instead of fixed defaults; they stay marked *not
+set up yet* until you save or load them. A profile remembers the cards it was tuned
+for, and Quick tune offers to tune again when it's opened on a machine with different
+cards.
 
 ### Live gauges
 

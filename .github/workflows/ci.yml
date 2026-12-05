@@ -2,7 +2,8 @@ name: ci
 
 on:
   push:
-    branches: [ main ]
+    # feature/** too, so a large change can be built and tested on its branch before a PR is opened.
+    branches: [ main, 'feature/**' ]
   pull_request:
     branches: [ main ]
 

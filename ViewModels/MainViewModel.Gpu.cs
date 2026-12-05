@@ -57,7 +57,8 @@ public sealed partial class MainViewModel
     /// <summary>
     /// The machine's GPUs in nvidia-smi order: as detected, or as listed in Setup. A listed
     /// card within 1 GB of the detected card in the same position takes nvidia-smi's exact
-    /// figure (16311 MiB on a "16 GB" card). Empty when nothing is listed or detected.
+    /// figure (16311 MiB on a "16 GB" card) and the memory other programs use on it. Empty when nothing is
+    /// listed or detected.
     /// </summary>
     public IReadOnlyList<RigGpu> CurrentRig()
     {
@@ -72,7 +73,7 @@ public sealed partial class MainViewModel
         if (detected.Count == rig.Count)
             for (var i = 0; i < rig.Count; i++)
                 if (Math.Abs(detected[i].MemoryGb - rig[i].MemoryGb) < SameCardToleranceGb)
-                    rig[i] = rig[i] with { MemoryGb = detected[i].MemoryGb };
+                    rig[i] = rig[i] with { MemoryGb = detected[i].MemoryGb, ReservedGb = detected[i].ReservedGb };
 
         return rig;
     }
@@ -120,7 +121,10 @@ public sealed partial class MainViewModel
             GpuFitSummary = rig.Count switch
             {
                 0 => "No NVIDIA card detected. Turn off Detect automatically and add your cards so the Garage can check what fits.",
-                1 => string.Format(GpuCi, "Fit checks use {0:0.#} GB, the card nvidia-smi found.", total),
+                1 => rig[0].ReservedGb > 0
+                    ? string.Format(GpuCi, "Fit checks use the {0:0.#} GB left free of the {1:0.#} GB card nvidia-smi found " +
+                                           "(other programs use {2:0.#} GB).", rig[0].AvailableGb, total, rig[0].ReservedGb)
+                    : string.Format(GpuCi, "Fit checks use {0:0.#} GB, the card nvidia-smi found.", total),
                 _ => string.Format(GpuCi,
                     "Fit checks use {0} GPUs, {1:0} GB in all, as nvidia-smi found them. Each model picks its GPUs in the tune sheet.",
                     rig.Count, total)
@@ -166,8 +170,10 @@ public sealed partial class MainViewModel
         UpdateGpuTexts();
         SyncEditorGpuOptions(force: true);
         if (_suppressGpuRefresh) return;
+        _computeScales.Clear(); // measurements are matched to the GPUs they ran on
         RefreshGarage();
         OnEditorChanged();
+        AutoTuneNewModels();
     }
 
     private GpuSlotViewModel NewGpuSlot() => new(OnRigChanged, RemoveGpuSlot);

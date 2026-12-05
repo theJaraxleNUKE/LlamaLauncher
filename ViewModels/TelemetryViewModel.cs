@@ -73,6 +73,11 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
     // Latest reading per GPU (nvidia-smi number), and the GPUs the running profile uses
     // (null = all of them). The gauges show the used GPUs combined.
     private readonly SortedDictionary<int, GpuSample> _gpuSamples = new();
+    // Memory in use on each GPU while no model of ours is loaded: what Windows, the desktop and other
+    // programs take. Auto-tune and the fit checks count only what is left.
+    private readonly Dictionary<int, double> _idleUsedGb = new();
+    // While a launch is under way the readings already include the new server, so they aren't idle.
+    private double _idleHoldUntil = double.NaN;
     // When each GPU last reported (monotonic seconds), so a card that disappears is dropped.
     private readonly Dictionary<int, double> _gpuSeen = new();
     private const double GpuStaleSeconds = 10;
@@ -127,9 +132,16 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
+    /// <summary>
+    /// Called just before llama-server is started: GPU memory read from now on belongs to the new server, not
+    /// to other programs. Lapses after 30 s in case the start fails without <see cref="OnServerStopped"/>.
+    /// </summary>
+    public void OnServerStarting() => _idleHoldUntil = _clock.Elapsed.TotalSeconds + 30;
+
     /// <param name="gpus">nvidia-smi numbers of the GPUs the profile runs on; null or empty = all.</param>
     public void OnServerStarted(ModelConfig cfg, IReadOnlyCollection<int>? gpus = null)
     {
+        _idleHoldUntil = double.NaN;
         ResetCancellation();
 
         _cfg = cfg;
@@ -167,6 +179,7 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
 
     public void OnServerStopped()
     {
+        _idleHoldUntil = double.NaN;
         ReportPeakVram();
         _cancel.Cancel();
         _pollTimer.Stop();
@@ -387,6 +400,9 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
         var totalChanged = !_gpuSamples.TryGetValue(sample.Index, out var previous)
                            || Math.Abs(previous.MemoryTotalGb - sample.MemoryTotalGb) > 0.01;
         _gpuSamples[sample.Index] = sample;
+        var holding = !double.IsNaN(_idleHoldUntil) && _clock.Elapsed.TotalSeconds < _idleHoldUntil;
+        if (_cfg is null && !holding && !double.IsNaN(sample.MemoryUsedGb) && sample.MemoryUsedGb >= 0)
+            _idleUsedGb[sample.Index] = sample.MemoryUsedGb;
 
         // A card that stopped reporting (removed, fell off the bus, driver reset) must not keep
         // counting in the totals, the detected-GPU list or the end-of-round check below.
@@ -395,6 +411,7 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
         foreach (var stale in _gpuSeen.Where(kv => nowSeconds - kv.Value > GpuStaleSeconds).Select(kv => kv.Key).ToList())
         {
             _gpuSeen.Remove(stale);
+            _idleUsedGb.Remove(stale);
             if (_gpuSamples.Remove(stale)) totalChanged = true;
         }
 
@@ -484,6 +501,7 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
         var hadCard = _gpuSamples.Count > 0;
         _gpuSamples.Clear();
         _gpuSeen.Clear();
+        _idleUsedGb.Clear();
         GpuAvailable = false;
         OnPropertyChanged(nameof(DetectedGpus));
         OnPropertyChanged(nameof(GpuCount));
@@ -540,9 +558,17 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
     /// <summary>Number of GPUs nvidia-smi reports (0 without an NVIDIA driver).</summary>
     public int GpuCount => _gpuSamples.Count;
 
-    /// <summary>Every GPU nvidia-smi reports, by number, with its short name and memory.</summary>
+    /// <summary>
+    /// Every GPU nvidia-smi reports, by number, with its short name, memory, and the memory other programs
+    /// used on it the last time no model of ours was loaded (<see cref="RigGpu.ReservedGb"/>).
+    /// </summary>
     public IReadOnlyList<RigGpu> DetectedGpus
-        => _gpuSamples.Values.Select(g => new RigGpu(g.Index, ShortName(g.Name), g.MemoryTotalGb)).ToList();
+        => _gpuSamples.Values.Select(g => new RigGpu(g.Index, ShortName(g.Name), g.MemoryTotalGb,
+                                                     _idleUsedGb.TryGetValue(g.Index, out var used) ? Math.Min(used, g.MemoryTotalGb) : 0))
+            .ToList();
+
+    /// <summary>True when every detected GPU has been read while no model was loaded, so <see cref="RigGpu.ReservedGb"/> is real.</summary>
+    public bool ReserveKnown => _gpuSamples.Count > 0 && _gpuSamples.Keys.All(_idleUsedGb.ContainsKey);
 
     /// <summary>"RTX 5060 Ti, 16 GB", "2 × RTX 5060 Ti, 32 GB" or "3 GPUs, 56 GB".</summary>
     public string GpuSummary => _gpuSamples.Count > 0

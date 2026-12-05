@@ -11,7 +11,12 @@ namespace LlamaLauncher.Services;
 /// <param name="KvKnown">False when the GGUF header could not be read, so KV is missing.</param>
 /// <param name="Measured">True when the total comes from a real run, not the estimate.</param>
 /// <param name="GpuCount">GPUs the model is spread over; each carries its own share of <paramref name="OverheadGb"/>.</param>
-public sealed record VramEstimate(double WeightsGb, double KvGb, double OverheadGb, bool KvKnown, bool Measured = false, int GpuCount = 1)
+/// <param name="ComputeGb">The compute-buffer part of <paramref name="OverheadGb"/>, summed over the GPUs (the rest is CUDA
+/// context); 0 when unknown.</param>
+/// <param name="OpOffloadGb">The part of <paramref name="ComputeGb"/> that holds GPU copies of looped layers kept on the CPU
+/// (llama.cpp's op offload); 0 with <c>--no-op-offload</c> or when no looped layer is on the CPU.</param>
+public sealed record VramEstimate(double WeightsGb, double KvGb, double OverheadGb, bool KvKnown, bool Measured = false, int GpuCount = 1,
+                                  double ComputeGb = 0, double OpOffloadGb = 0)
 {
     public double TotalGb => WeightsGb + KvGb + OverheadGb;
 
@@ -21,20 +26,44 @@ public sealed record VramEstimate(double WeightsGb, double KvGb, double Overhead
 
 /// <summary>
 /// Estimates a profile's GPU memory from the GGUF's tensor sizes (minus whatever the
-/// profile keeps in system RAM) and its attention shape. It is
+/// profile keeps in system RAM), its attention shape and its context. It is
 /// a planning aid, not a guarantee: llama.cpp's buffers vary by build, batch size and
 /// model, so the Garage labels it as an estimate until the profile has actually run.
 /// </summary>
+/// <remarks>
+/// The compute buffer is modelled on llama-server logs of Inkling 2 Mini (q4_0 cache, -ub 256): it
+/// grows with the context (906 MiB at 128K, 2,666 MiB at 448K, 3,018 MiB at 512K), at a rate of one
+/// layer's K+V in f16 plus the attention masks per token. <see cref="ComputeBytes"/> matches those
+/// three readings to within 1%. Looped layers whose weights stay on the CPU are copied into the
+/// compute buffer for prompt processing unless <c>--no-op-offload</c> is set (the same logs show
+/// moving them to the CPU saves no VRAM without it), so they are counted there.
+/// With several GPUs (layer split) every GPU has a compute buffer of its own, and the part that grows with
+/// the context repeats on each, so the compute buffer is counted once per GPU. The op-offload copies are
+/// counted once: each looped layer is copied to the one GPU that runs it.
+/// </remarks>
 public static class VramEstimator
 {
     private const double Gb = 1024d * 1024 * 1024;
 
+    /// <summary>CUDA context and driver state llama-server takes on each GPU, in GB.</summary>
+    public const double CudaContextGb = 0.35;
+
+    /// <summary>Compute buffer that doesn't depend on the context, per 512 tokens of -ub, in GB.</summary>
+    public const double ComputeBaseGbPer512 = 0.4;
+
+    /// <summary>Allowance on the context-dependent part of the compute buffer (temporary tensors around attention).</summary>
+    public const double ContextComputeFactor = 1.1;
+
     /// <param name="gpuCount">GPUs the model is spread over. Each one has its own CUDA context
     /// and compute buffers, so the overhead is counted once per GPU.</param>
-    public static VramEstimate Estimate(ModelConfig cfg, GgufInfo? info, long fileBytes, int gpuCount = 1)
+    /// <param name="computeScale">Correction for this model file learned from llama-server's own memory
+    /// report on an earlier run (1 = none). Multiplies the compute buffer only.</param>
+    public static VramEstimate Estimate(ModelConfig cfg, GgufInfo? info, long fileBytes, int gpuCount = 1, double computeScale = 1)
     {
         gpuCount = Math.Max(1, gpuCount);
+        computeScale = double.IsFinite(computeScale) && computeScale > 0 ? computeScale : 1;
         var weights = fileBytes / Gb;
+        long loopedOnCpuBytes = 0;
 
         if (info is not null)
         {
@@ -54,10 +83,10 @@ public static class VramEstimator
                 long gpuBytes = 0;
                 foreach (var t in tensors)
                 {
-                    if (placement.IsOnCpu(t.Name)) continue;
                     var layer = LayerOf(t.Name);
-                    var onGpu = layer >= 0 ? layer >= firstGpuLayer : outputOnGpu;
+                    var onGpu = !placement.IsOnCpu(t.Name) && (layer >= 0 ? layer >= firstGpuLayer : outputOnGpu);
                     if (onGpu) gpuBytes += t.Bytes;
+                    else if (layer >= 0 && info.Passes(layer) > 1) loopedOnCpuBytes += t.Bytes;
                 }
                 weights = gpuBytes / Gb;
             }
@@ -84,28 +113,72 @@ public static class VramEstimator
         }
 
         var ubatch = cfg.UBatchSize > 0 ? cfg.UBatchSize : 512;
-        var overhead = (0.35 + 0.25 * (ubatch / 512d)) * gpuCount;
 
         if (info is null)
-            return new VramEstimate(weights, 0, overhead, KvKnown: false, GpuCount: gpuCount);
+        {
+            var legacy = (CudaContextGb + 0.25 * (ubatch / 512d)) * gpuCount;
+            return new VramEstimate(weights, 0, legacy, KvKnown: false, GpuCount: gpuCount);
+        }
 
         var ctx = Math.Max(cfg.ContextSize, 0);
-        var kBytes = BytesPerElement(cfg.CacheTypeK);
-        var vBytes = BytesPerElement(cfg.CacheTypeV);
+        var gpuShare = GpuLayerShare(cfg.GpuLayers, info.BlockCount);
+        var kv = KvBytes(info, ctx, cfg.CacheTypeK, cfg.CacheTypeV, ubatch, gpuShare) / Gb;
 
-        var full = ctx * (info.KeyElementsPerToken * kBytes + info.ValueElementsPerToken * vBytes);
-        var swaTokens = info.SlidingWindow > 0 ? Math.Min(ctx, info.SlidingWindow + ubatch) : ctx;
-        var swa = swaTokens * (info.SwaKeyElementsPerToken * kBytes + info.SwaValueElementsPerToken * vBytes);
+        var opOffload = HasNoOpOffload(cfg.ExtraArgs) ? 0 : loopedOnCpuBytes / Gb;
+        var compute = ComputeBytes(info, ctx, ubatch, cfg.FlashAttention, gpuShare, computeScale) / Gb * gpuCount + opOffload;
 
-        // KV for layers left on the CPU stays in system RAM.
-        var gpuShare = Math.Clamp(cfg.GpuLayers / (double)info.BlockCount, 0, 1);
-        var kv = (full + swa) * gpuShare / Gb;
+        return new VramEstimate(weights, kv, CudaContextGb * gpuCount + compute, KvKnown: true, GpuCount: gpuCount,
+                                ComputeGb: compute, OpOffloadGb: opOffload);
+    }
 
-        return new VramEstimate(weights, kv, overhead, KvKnown: true, GpuCount: gpuCount);
+    /// <summary>Share of the repeating layers -ngl puts on the GPU (their KV cache goes with them).</summary>
+    public static double GpuLayerShare(int gpuLayers, int blockCount)
+        => blockCount <= 0 ? 0 : Math.Clamp(gpuLayers / (double)blockCount, 0, 1);
+
+    /// <summary>
+    /// KV cache in bytes for <paramref name="contextSize"/> tokens: every full-attention layer keeps the whole
+    /// context, sliding-window layers keep their window plus one micro-batch. <paramref name="gpuShare"/> is the
+    /// share of layers on the GPU; the rest of the cache stays in system RAM.
+    /// </summary>
+    public static double KvBytes(GgufInfo info, int contextSize, string? cacheTypeK, string? cacheTypeV, int ubatch, double gpuShare)
+    {
+        var ctx = Math.Max(contextSize, 0);
+        var kBytes = BytesPerElement(cacheTypeK);
+        var vBytes = BytesPerElement(cacheTypeV);
+        var full = (double)ctx * (info.KeyElementsPerToken * kBytes + info.ValueElementsPerToken * vBytes);
+        var swaTokens = info.SlidingWindow > 0 ? Math.Min(ctx, info.SlidingWindow + Math.Max(1, ubatch)) : ctx;
+        var swa = (double)swaTokens * (info.SwaKeyElementsPerToken * kBytes + info.SwaValueElementsPerToken * vBytes);
+        return (full + swa) * Math.Clamp(gpuShare, 0, 1);
+    }
+
+    /// <summary>
+    /// llama.cpp's compute buffer in bytes, without op-offload copies: a part that scales with -ub, plus a part
+    /// that scales with the context (one layer's K+V in f16 and the attention masks per token; the full
+    /// attention matrix as well when flash attention is off). <paramref name="scale"/> is a per-model
+    /// correction learned from an earlier run.
+    /// </summary>
+    public static double ComputeBytes(GgufInfo info, int contextSize, int ubatch, bool flashAttention, double gpuShare, double scale = 1)
+    {
+        var ub = Math.Max(1, ubatch);
+        var baseBytes = ComputeBaseGbPer512 * Gb * ub / 512d;
+        if (gpuShare <= 0) return baseBytes * scale;
+
+        var masks = info.SlidingWindow > 0 ? 2 : 1;
+        var perToken = info.MaxLayerKvElements * 2d + ub * 2d * masks;
+        if (!flashAttention) perToken += ub * 4d * Math.Max(1, info.HeadCount);
+        return (baseBytes + ContextComputeFactor * Math.Max(contextSize, 0) * perToken) * scale;
+    }
+
+    /// <summary>True when the extra arguments turn off llama.cpp's op offload (<c>--no-op-offload</c>).</summary>
+    public static bool HasNoOpOffload(string? extraArgs)
+    {
+        foreach (var token in ExtraArgs.Tokenize(extraArgs))
+            if (string.Equals(token, "--no-op-offload", StringComparison.Ordinal)) return true;
+        return false;
     }
 
     /// <summary>The repeating-layer index of a GGUF tensor ("blk.12.attn_q.weight" gives 12), or -1 for other tensors.</summary>
-    private static int LayerOf(string tensorName)
+    public static int LayerOf(string tensorName)
     {
         const string prefix = "blk.";
         if (!tensorName.StartsWith(prefix, StringComparison.Ordinal)) return -1;

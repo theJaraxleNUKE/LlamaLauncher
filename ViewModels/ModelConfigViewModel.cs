@@ -85,6 +85,8 @@ public sealed class ModelConfigViewModel : ObservableObject
     private bool _samplingEnabled = true;
 
     private string _extraArgs = string.Empty;
+    private string _tunedFor = string.Empty;
+    private string _autoTuneLocks = string.Empty;
 
     // ---- Public properties (edits mark dirty) ------------------------------
     public string Alias { get => _alias; set => SetEdit(ref _alias, value); }
@@ -199,6 +201,79 @@ public sealed class ModelConfigViewModel : ObservableObject
             var alias = string.IsNullOrWhiteSpace(_alias) ? "(no alias)" : _alias;
             return $"{alias}  ·  ctx {_contextSize}  ·  ngl {_gpuLayers}  ·  {_host}:{_port}";
         }
+    }
+
+    // ---- Auto-tune ----------------------------------------------------------
+    /// <summary>The hardware auto-tune last tuned this profile for; empty when never tuned.</summary>
+    public string TunedFor { get => _tunedFor; set => SetEdit(ref _tunedFor, value ?? string.Empty); }
+
+    /// <summary>Settings auto-tune must keep, as <see cref="TuneLocks"/> names ("Context, Threads").</summary>
+    public string AutoTuneLocks
+    {
+        get => _autoTuneLocks;
+        set
+        {
+            if (!SetEdit(ref _autoTuneLocks, value ?? string.Empty)) return;
+            OnPropertyChanged(nameof(LockContext));
+            OnPropertyChanged(nameof(LockCacheType));
+            OnPropertyChanged(nameof(LockPlacement));
+            OnPropertyChanged(nameof(LockThreads));
+            OnPropertyChanged(nameof(LockGpus));
+        }
+    }
+
+    /// <summary>The locks as flags. Unknown names in the saved text are ignored.</summary>
+    public TuneLocks Locks => ParseLocks(_autoTuneLocks);
+
+    public bool LockContext { get => Has(TuneLocks.Context); set => SetLock(TuneLocks.Context, value); }
+    public bool LockCacheType { get => Has(TuneLocks.CacheType); set => SetLock(TuneLocks.CacheType, value); }
+    public bool LockPlacement { get => Has(TuneLocks.Placement); set => SetLock(TuneLocks.Placement, value); }
+    public bool LockThreads { get => Has(TuneLocks.Threads); set => SetLock(TuneLocks.Threads, value); }
+    public bool LockGpus { get => Has(TuneLocks.Gpus); set => SetLock(TuneLocks.Gpus, value); }
+
+    private bool Has(TuneLocks flag) => (Locks & flag) == flag;
+
+    private void SetLock(TuneLocks flag, bool on)
+    {
+        var locks = on ? Locks | flag : Locks & ~flag;
+        AutoTuneLocks = FormatLocks(locks);
+    }
+
+    /// <summary>"Context, Threads" to flags; anything unrecognised is skipped.</summary>
+    public static TuneLocks ParseLocks(string? text)
+    {
+        var locks = TuneLocks.None;
+        if (string.IsNullOrWhiteSpace(text)) return locks;
+        foreach (var part in text.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            if (Enum.TryParse<TuneLocks>(part, ignoreCase: true, out var flag) && flag != TuneLocks.None)
+                locks |= flag;
+        return locks;
+    }
+
+    /// <summary>Flags to "Context, Threads" (empty for none).</summary>
+    public static string FormatLocks(TuneLocks locks)
+        => string.Join(", ", Enum.GetValues<TuneLocks>().Where(f => f != TuneLocks.None && (locks & f) == f));
+
+    /// <summary>Copies the settings auto-tune manages from <paramref name="tuned"/>; everything else is left as it is.</summary>
+    public void ApplyTuned(ModelConfig tuned)
+    {
+        ContextSize = tuned.ContextSize;
+        CacheTypeK = tuned.CacheTypeK;
+        CacheTypeV = tuned.CacheTypeV;
+        FlashAttention = tuned.FlashAttention;
+        GpuLayers = tuned.GpuLayers;
+        NCpuMoe = tuned.NCpuMoe;
+        ExtraArgs = tuned.ExtraArgs;
+        GpuDevices = tuned.GpuDevices;
+        SplitMode = tuned.SplitMode;
+        TensorSplit = tuned.TensorSplit;
+        MainGpu = tuned.MainGpu;
+        Threads = tuned.Threads;
+        ThreadsBatch = tuned.ThreadsBatch;
+        SpeculativeEnabled = tuned.SpeculativeEnabled;
+        SpecType = tuned.SpecType;
+        NoMmap = tuned.NoMmap;
+        TunedFor = tuned.TunedFor;
     }
 
     // ---- Quick tune helpers -------------------------------------------------
@@ -445,6 +520,8 @@ public sealed class ModelConfigViewModel : ObservableObject
         PresencePenalty = c.PresencePenalty;
 
         ExtraArgs = c.ExtraArgs;
+        TunedFor = c.TunedFor;
+        AutoTuneLocks = c.AutoTuneLocks;
 
         IsDirty = false;
     }
@@ -490,7 +567,9 @@ public sealed class ModelConfigViewModel : ObservableObject
         TopK = TopK,
         MinP = MinP,
         PresencePenalty = PresencePenalty,
-        ExtraArgs = ExtraArgs
+        ExtraArgs = ExtraArgs,
+        TunedFor = TunedFor,
+        AutoTuneLocks = AutoTuneLocks
     };
 
     /// <summary>Set a field and, if it changed, flag the VM dirty.</summary>
