@@ -105,16 +105,22 @@ public class ShareTests(ITestOutputHelper output)
         Assert.Contains("Share on LinkedIn", headers);
         Assert.Contains("Open the Releases page", headers);
 
-        var vm = (MainViewModel)win.DataContext!;
-        Assert.Same(vm.ShareOnXCommand, flyout.Items.OfType<MenuItem>().Single(i => i.Header as string == "Post on X").Command);
-
         Directory.CreateDirectory(UiSmokeTests.ShotDir);
         var path = Path.Combine(UiSmokeTests.ShotDir, "share-topbar.png");
         win.CaptureRenderedFrame()!.Save(path);
         output.WriteLine("screenshot: " + path);
 
+        // Flyout items take the window's DataContext when the menu opens, so check the bindings after opening it.
         share.Flyout!.ShowAt(share);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var vm = (MainViewModel)win.DataContext!;
+        MenuItem Item(string header) => flyout.Items.OfType<MenuItem>().Single(i => i.Header as string == header);
+        Assert.Same(vm.ShareByEmailCommand, Item("Send by e-mail…").Command);
+        Assert.Same(vm.ShareOnXCommand, Item("Post on X").Command);
+        Assert.Same(vm.ShareOnRedditCommand, Item("Post on Reddit").Command);
+        Assert.Same(vm.ShareOnLinkedInCommand, Item("Share on LinkedIn").Command);
+        Assert.Same(vm.OpenReleasesPageCommand, Item("Open the Releases page").Command);
+        Assert.Equal(Releases, flyout.Items.OfType<MenuItem>().First().Header);
         var menuPath = Path.Combine(UiSmokeTests.ShotDir, "share-menu.png");
         win.CaptureRenderedFrame()!.Save(menuPath);
         output.WriteLine("screenshot: " + menuPath);
