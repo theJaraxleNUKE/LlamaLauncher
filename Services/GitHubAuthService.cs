@@ -91,6 +91,9 @@ public sealed class GitHubAuthService
 
     public bool ClaudeInstalled => _claude.IsInstalled;
 
+    /// <summary>Looks for the claude program again on the next <see cref="ClaudeInstalled"/>.</summary>
+    public void ForgetClaudeLocation() => _claude.ForgetLocation();
+
     // ---- Token -------------------------------------------------------------------------
 
     public static string Classify(string token)

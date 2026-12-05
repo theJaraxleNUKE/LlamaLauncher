@@ -25,8 +25,10 @@ public class KiloCli
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     private readonly string? _explicitExe;
-    private string? _exe;
-    private bool _located;
+    /// <summary>Where the executable was found (Path null = not installed); null = not looked yet.</summary>
+    /// <remarks>One reference, so <see cref="ForgetLocation"/> can't be seen half-done by another thread.</remarks>
+    private sealed record Located(string? Path);
+    private volatile Located? _located;
     private string? _version;
 
     /// <param name="explicitExe">Path to the kilo executable; null searches the machine.</param>
@@ -37,16 +39,27 @@ public class KiloCli
     {
         get
         {
-            if (!_located)
+            var located = _located;
+            if (located is null)
             {
-                _exe = _explicitExe is { Length: > 0 } e ? (File.Exists(e) ? e : null) : Locate();
-                _located = true;
+                located = new Located(_explicitExe is { Length: > 0 } e ? (File.Exists(e) ? e : null) : Locate());
+                _located = located;
             }
-            return _exe;
+            return located.Path;
         }
     }
 
     public bool IsInstalled => Executable is not null;
+
+    /// <summary>
+    /// Forgets where Kilo was found and its version, so the next look searches again. Lets an
+    /// install (or upgrade) made while LlamaLauncher is running be found when Setup is reopened.
+    /// </summary>
+    public void ForgetLocation()
+    {
+        _version = null;
+        _located = null;
+    }
 
     /// <summary>The installed version (for example "7.8.40"), or null when unknown.</summary>
     public string? Version => _version ??= ReadVersion();

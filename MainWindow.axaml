@@ -224,7 +224,9 @@
                         IsVisible="{Binding ShowApplyClaudeTools}"
                         ToolTip.Tip="Adds the ticked MCP servers to Claude Code (user scope) with its own claude mcp commands. Unticked servers are removed only if they are exactly what this button added. GitHub is set up in Setup &gt; Add GitHub authentication. Start a new Claude Code session afterwards."/>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+                <!-- Hidden while no picked agent can receive these (none picked, or only Claude Code
+                     without its claude program); the ticks are kept for when one can. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0" IsVisible="{Binding ShowAgentTools}">
                     <StackPanel>
                         <!-- Only OpenCode gets the LSP setting, so the switch follows the OpenCode pick. -->
                         <Border Classes="toolrow" IsVisible="{Binding UseOpenCode}">

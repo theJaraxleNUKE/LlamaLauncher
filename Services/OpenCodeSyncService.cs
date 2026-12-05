@@ -36,6 +36,16 @@ public sealed class OpenCodeSyncService
     private const string ProviderId = "llama-local";
     private const string SchemaUrl = "https://opencode.ai/config.json";
 
+    private readonly Func<string, bool> _environmentVariableSet;
+
+    public OpenCodeSyncService() : this(CommandLocator.EnvironmentVariableSet)
+    {
+    }
+
+    /// <summary>Lets tests decide which environment variables exist.</summary>
+    internal OpenCodeSyncService(Func<string, bool> environmentVariableSet)
+        => _environmentVariableSet = environmentVariableSet;
+
     /// <summary>Sensible max output tokens for a freshly created model entry.</summary>
     private static int DefaultOutput(int context) => Math.Clamp(context / 4, 4096, 32768);
 
@@ -66,7 +76,7 @@ public sealed class OpenCodeSyncService
         var note = ApplyModel(rootObj, alias, displayName, context, host, port, existed, switchActiveModel, vision);
         var yolo = new YoloPlan();
         if (features is not null)
-            note += "; " + ApplyFeatures(rootObj, features, openCodePath, yolo);
+            note += "; " + ApplyFeatures(rootObj, features, openCodePath, yolo) + TokenWarning(features, openCodePath);
 
         return Save(openCodePath, rootObj, note, hadComments, yolo, existed ? original : null);
     }
@@ -83,8 +93,25 @@ public sealed class OpenCodeSyncService
 
         var original = rootObj.DeepClone();
         var yolo = new YoloPlan();
-        var note = ApplyFeatures(rootObj, features, openCodePath, yolo);
+        var note = ApplyFeatures(rootObj, features, openCodePath, yolo) + TokenWarning(features, openCodePath);
         return Save(openCodePath, rootObj, note, hadComments, yolo, existed ? original : null);
+    }
+
+    /// <summary>
+    /// The same warning Kilo's sync gives when the GitHub server is ticked but its token variable
+    /// is not set, so OpenCode would list it as failed to sign in. When opencode.json is inside WSL,
+    /// OpenCode reads the variable there (for example from the shell profile), which can't be
+    /// checked from here, so nothing is said. Never reads the variable's value.
+    /// </summary>
+    internal string TokenWarning(OpenCodeFeatures features, string openCodePath)
+    {
+        if (KiloSyncService.RunsInWsl(openCodePath)) return string.Empty;
+        var gitHubTicked = features.EnabledIds.Contains(GitHubMcp.Id)
+                           && features.Catalog.Any(d => string.Equals(d.Id, GitHubMcp.Id, StringComparison.OrdinalIgnoreCase));
+        return gitHubTicked && !_environmentVariableSet(GitHubMcp.EnvVar)
+            ? $"; WARNING: {GitHubMcp.EnvVar} is not set, so the GitHub server cannot sign in " +
+              "(Setup > Add GitHub authentication, then restart the terminal OpenCode runs in)"
+            : string.Empty;
     }
 
     /// <summary>
