@@ -63,8 +63,11 @@
                     IsCancel="True" Click="Close_Click"/>
         </StackPanel>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-            <StackPanel Spacing="12">
+        <!-- The 6 px gap beside the scroll bar is a margin on the column, not ScrollViewer Padding:
+             the scroll presenter measures content without its padding but arranges it inside, so a
+             card whose text fills the width came out 6 px wider than the column. -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12" Margin="0,0,6,0">
                 <!-- ================= Graphics cards ================= -->
                 <Border Classes="card">
                     <StackPanel>
