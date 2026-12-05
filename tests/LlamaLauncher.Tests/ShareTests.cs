@@ -87,11 +87,13 @@ public class ShareTests(ITestOutputHelper output)
         Assert.True(shareTopLeft.X + share.Bounds.Width > win.Bounds.Width - 80,
             $"Share button should be at the right edge (right = {shareTopLeft.X + share.Bounds.Width}, window = {win.Bounds.Width}).");
 
-        // Rightmost button in the top bar: nothing else starts further right on the same row.
-        var topButtons = win.GetVisualDescendants().OfType<Button>()
-            .Where(b => b.IsEffectivelyVisible && b.TranslatePoint(new Point(0, 0), win)!.Value.Y < 60)
-            .ToList();
-        Assert.All(topButtons, b => Assert.True(b.TranslatePoint(new Point(0, 0), win)!.Value.X <= shareTopLeft.X));
+        // Rightmost button in the top bar: no other top-bar button starts further right.
+        // (Only the top bar's own buttons: the closed tune-sheet drawer also sits off to the right.)
+        var topBar = share.FindAncestorOfType<DockPanel>()!;
+        var topButtons = topBar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+        Assert.Contains(topButtons, b => b.Classes.Contains("icon"));   // the gear is in the same bar
+        Assert.All(topButtons, b => Assert.True(b.TranslatePoint(new Point(0, 0), win)!.Value.X <= shareTopLeft.X,
+            $"'{b.Name ?? b.Content?.ToString()}' is right of the Share button."));
 
         var flyout = Assert.IsType<MenuFlyout>(share.Flyout);
         var headers = flyout.Items.OfType<MenuItem>().Select(i => i.Header as string ?? "").ToList();
