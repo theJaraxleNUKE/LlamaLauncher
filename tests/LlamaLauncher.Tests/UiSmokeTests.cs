@@ -393,6 +393,80 @@ public class UiSmokeTests(ITestOutputHelper output)
         win.Close();
     }
 
+    /// <summary>
+    /// v3.6 review: with Claude Code picked but no claude program, Setup's GitHub card used to show
+    /// a live Claude Code tick (and count it, so Add stored the token and then failed). Now a note
+    /// replaces it, and the Claude Code card says the program is missing.
+    /// </summary>
+    [AvaloniaFact]
+    public void SetupGitHubCard_HidesTheClaudeTick_WithoutTheClaudeProgram()
+    {
+        var vm = new MainViewModel { UseClaudeCode = true };
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli(installed: false));
+        vm.UseGitHubService(new GitHubAuthService(new FakeUserEnvironment(), new KiloSyncService(new FakeKiloCli(true, "")),
+                                                  new OpenCodeSyncService(), new FakeClaudeCli(installed: false),
+                                                  new HttpClient(), "http://127.0.0.1:9"));
+        vm.GitHubClaude = true;
+        var win = new SetupWindow(vm) { Width = 1000, Height = 1200 };
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var tick = All<CheckBox>(win).Single(c => (c.Content as string ?? "").StartsWith("Claude Code (added", StringComparison.Ordinal));
+        var note = All<TextBlock>(win).Single(t => (t.Text ?? "").StartsWith("Claude Code: the claude program was not found", StringComparison.Ordinal));
+        var status = All<TextBlock>(win).Single(t => t.Text == vm.ClaudeCliStatus);
+        Assert.False(tick.IsEffectivelyVisible);
+        Assert.True(note.IsEffectivelyVisible);
+        Assert.True(status.IsEffectivelyVisible);
+        Assert.StartsWith("The claude program was not found", status.Text);
+
+        vm.UseGitHubService(new GitHubAuthService(new FakeUserEnvironment(), new KiloSyncService(new FakeKiloCli(true, "")),
+                                                  new OpenCodeSyncService(), new FakeClaudeCli(installed: true),
+                                                  new HttpClient(), "http://127.0.0.1:9"));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(tick.IsEffectivelyVisible);
+        Assert.True(tick.IsChecked);                   // the saved tick was kept while hidden
+        Assert.False(note.IsEffectivelyVisible);
+        win.Close();
+    }
+
+    /// <summary>
+    /// v3.6 review: the MCP list under Agent tools stayed live (and its ticks were saved) with no
+    /// agent able to receive it. It now hides until OpenCode, Kilo, or Claude Code with its claude
+    /// program is picked.
+    /// </summary>
+    [AvaloniaFact]
+    public void AgentToolsList_HidesWhenNoPickedAgentCanReceiveIt()
+    {
+        var win = new LlamaLauncher.MainWindow();
+        var vm = (LlamaLauncher.ViewModels.MainViewModel)win.DataContext!;
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli(installed: false));
+        vm.UseOpenCode = true; vm.UseClaudeCode = false; vm.UseKilo = false;
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var list = All<TextBlock>(win).Single(t => t.Text == "C# LSP diagnostics")
+            .GetVisualAncestors().OfType<ScrollViewer>().First();
+        Assert.True(list.IsEffectivelyVisible);
+
+        vm.UseOpenCode = false;                            // nothing picked
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.False(list.IsEffectivelyVisible);
+
+        vm.UseClaudeCode = true;                           // Claude Code, but no claude program
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.False(list.IsEffectivelyVisible);
+
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli(installed: true));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(list.IsEffectivelyVisible);
+
+        vm.UseClaudeCode = false;
+        vm.UseKilo = true;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(list.IsEffectivelyVisible);
+        win.Close();
+    }
+
     [AvaloniaFact]
     public async Task ApplyClaudeTools_WithClaudeCodeNotPicked_WritesNothing()
     {

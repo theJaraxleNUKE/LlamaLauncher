@@ -126,7 +126,7 @@ public class AgentSelectionTests
     }
 
     [Theory]
-    [InlineData(false, false, false, true, "Pick a coding agent in Setup to use these")]
+    [InlineData(false, false, false, true, "Pick a coding agent in Setup to choose its tools")]
     [InlineData(true, false, false, true, "Turned on in opencode.json when you load")]
     [InlineData(false, false, true, true, "Turned on in the Kilo config when you load")]
     [InlineData(true, false, true, true, "Turned on in opencode.json and the Kilo config when you load")]

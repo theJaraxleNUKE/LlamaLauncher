@@ -69,9 +69,16 @@ public sealed partial class MainViewModel
                 return ClaudeCodeCliFound
                     ? "Added to Claude Code with the button below"
                     : "Claude Code's claude program was not found";
-            return "Pick a coding agent in Setup to use these";
+            return "Pick a coding agent in Setup to choose its tools";
         }
     }
+
+    /// <summary>
+    /// The MCP list (and LSP switch) under Agent tools is shown: a picked agent can receive it.
+    /// OpenCode and Kilo get it on every load; Claude Code only through the claude program. With
+    /// none of them, the switches would change nothing, so they are hidden (and kept for later).
+    /// </summary>
+    public bool ShowAgentTools => UseOpenCode || UseKilo || ShowApplyClaudeTools;
 
     /// <summary>OpenCode is picked and has a config path, so it can be written.</summary>
     private bool OpenCodeReady => UseOpenCode && !string.IsNullOrWhiteSpace(OpenCodePath);
@@ -166,8 +173,10 @@ public sealed partial class MainViewModel
                                                 cfg.ContextSize, cfg.Host, cfg.Port, BuildFeatures(),
                                                 vision: vision);
                     AppendLog("OpenCode: " + result.Message);
+                    var openCodeWarned = result.Message.Contains("WARNING", StringComparison.Ordinal);
                     OpenCodeStatus = result.Changed
-                        ? $"Synced, context {cfg.ContextSize:N0}"
+                        ? $"Synced, context {cfg.ContextSize:N0}" +
+                          (openCodeWarned ? " (with warnings: see the log)" : string.Empty)
                         : "Not synced: " + result.Message;
                     break;
                 case AgentClient.ClaudeCode:
@@ -197,7 +206,9 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ShowOpenCodeOrClaudeCode));
         OnPropertyChanged(nameof(ShowOpenCodeAndClaudeCode));
         OnPropertyChanged(nameof(ShowApplyClaudeTools));
+        OnPropertyChanged(nameof(ShowAgentTools));
         OnPropertyChanged(nameof(AgentToolsSubtitle));
+        RaiseGitHubClaudeAvailability();
         ApplyOpenCodeFeaturesCommand?.RaiseCanExecuteChanged();
         _applyClaudeToolsCommand?.RaiseCanExecuteChanged();
         ApplyClaudeCodeCommand?.RaiseCanExecuteChanged();

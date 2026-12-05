@@ -27,6 +27,7 @@ public partial class SetupWindow : Window
         _viewModel = viewModel;
         DataContext = viewModel;
         viewModel.RefreshPushHookStatus(); // an agent may have been edited since Setup was last open
+        viewModel.RefreshAgentCliDetection(); // claude or kilo may have been installed since the app started
     }
 
     private void Close_Click(object? sender, RoutedEventArgs e) => Close();

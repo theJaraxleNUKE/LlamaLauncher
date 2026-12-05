@@ -23,8 +23,10 @@ public partial class ClaudeCli
 
     private readonly string? _explicitExe;
     private readonly IReadOnlyDictionary<string, string>? _environment;
-    private string? _exe;
-    private bool _located;
+    /// <summary>Where the executable was found (Path null = not installed); null = not looked yet.</summary>
+    /// <remarks>One reference, so <see cref="ForgetLocation"/> can't be seen half-done by another thread.</remarks>
+    private sealed record Located(string? Path);
+    private volatile Located? _located;
 
     /// <param name="explicitExe">Path to claude; null searches the machine.</param>
     /// <param name="environment">Extra environment variables for the child process (for example CLAUDE_CONFIG_DIR).</param>
@@ -38,16 +40,26 @@ public partial class ClaudeCli
     {
         get
         {
-            if (!_located)
+            var located = _located;
+            if (located is null)
             {
-                _exe = _explicitExe is { Length: > 0 } e ? (File.Exists(e) ? e : null) : Locate();
-                _located = true;
+                located = new Located(_explicitExe is { Length: > 0 } e ? (File.Exists(e) ? e : null) : Locate());
+                _located = located;
             }
-            return _exe;
+            return located.Path;
         }
     }
 
     public bool IsInstalled => Executable is not null;
+
+    /// <summary>
+    /// Forgets where claude was found, so the next <see cref="Executable"/> looks again. Lets an
+    /// install made while LlamaLauncher is running be found when Setup is reopened.
+    /// </summary>
+    public void ForgetLocation()
+    {
+        _located = null;
+    }
 
     /// <summary>
     /// A native executable only (<c>claude.exe</c> on Windows, <c>claude</c> elsewhere): the npm

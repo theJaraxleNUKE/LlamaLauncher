@@ -14,13 +14,32 @@ public sealed partial class MainViewModel
     public const string FineGrainedTokenPage = "https://github.com/settings/personal-access-tokens/new";
 
     private GitHubAuthService? _github;
-    private GitHubAuthService GitHub => _github ??= new GitHubAuthService(kilo: _kilo, opencode: _openCode);
+    private bool _gitHubServiceInjected;
+    // Shares the Agent tools' claude CLI, so both always agree on whether claude is installed.
+    private GitHubAuthService GitHub => _github ??= new GitHubAuthService(kilo: _kilo, opencode: _openCode,
+                                                                          claude: ClaudeCliForTools);
 
     /// <summary>Lets tests supply a service that does not touch the real environment or network.</summary>
     internal void UseGitHubService(GitHubAuthService service)
     {
         _github = service;
+        _gitHubServiceInjected = true;
         RefreshGitHubStatus();
+    }
+
+    /// <summary>
+    /// The Claude Code tick is offered: Claude Code is picked and the claude program (which adds
+    /// the server) was found. A saved tick is kept while it is hidden and counts again once both hold.
+    /// </summary>
+    public bool ShowGitHubClaude => UseClaudeCode && GitHub.ClaudeInstalled;
+
+    /// <summary>Claude Code is picked but the claude program is missing: a note replaces the tick.</summary>
+    public bool ShowGitHubClaudeMissing => UseClaudeCode && !GitHub.ClaudeInstalled;
+
+    private void RaiseGitHubClaudeAvailability()
+    {
+        OnPropertyChanged(nameof(ShowGitHubClaude));
+        OnPropertyChanged(nameof(ShowGitHubClaudeMissing));
     }
 
     public RelayCommand OpenClassicTokenPageCommand { get; private set; } = null!;
@@ -102,13 +121,12 @@ public sealed partial class MainViewModel
             ? $"A GitHub token is stored in your {GitHubAuthService.EnvVar} variable. To add another tool or change " +
               "read-only, leave the box empty and press Add / update."
             : "No GitHub token is stored yet.";
-        var claude = GitHub.ClaudeInstalled
-            ? ""
-            : " Claude Code was not found (a native claude.exe is needed), so it cannot be chosen here.";
+        // Whether Claude Code can be chosen is shown beside its tick (only when it is picked).
         var persist = GitHub.CanPersistToken
             ? ""
             : $" On this system the variable cannot be saved for you; add {GitHubAuthService.EnvVar} to your shell profile too.";
-        GitHubStatus = stored + claude + persist;
+        GitHubStatus = stored + persist;
+        RaiseGitHubClaudeAvailability();
         RaiseGitHubCommands();
     }
 
@@ -125,13 +143,17 @@ public sealed partial class MainViewModel
         DeleteGitHubTokenCommand?.RaiseCanExecuteChanged();
     }
 
-    /// <summary>The ticked tools, leaving out any coding agent not picked in Setup.</summary>
-    private HashSet<GitHubAuthService.Tool> GitHubTargets()
+    /// <summary>
+    /// The ticked tools, leaving out any coding agent not picked in Setup, and Claude Code while
+    /// the claude program is missing (its tick is hidden then, so it must not count either: Add
+    /// would otherwise store the token and then fail the Claude Code step).
+    /// </summary>
+    internal HashSet<GitHubAuthService.Tool> GitHubTargets()
     {
         var set = new HashSet<GitHubAuthService.Tool>();
         if (GitHubKilo && UseKilo) set.Add(GitHubAuthService.Tool.Kilo);
         if (GitHubOpenCode && UseOpenCode) set.Add(GitHubAuthService.Tool.OpenCode);
-        if (GitHubClaude && UseClaudeCode) set.Add(GitHubAuthService.Tool.ClaudeCode);
+        if (GitHubClaude && ShowGitHubClaude) set.Add(GitHubAuthService.Tool.ClaudeCode);
         return set;
     }
 

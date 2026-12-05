@@ -350,6 +350,8 @@
                                     <TextBox Classes="mono" Text="{Binding ClaudeCodePath}" Watermark="Blank: off"
                                              ToolTip.Tip="Claude Code's user settings file. If Claude Code runs in WSL, browse to \\wsl.localhost\Ubuntu\home\YOU\.claude\settings.json instead."/>
                                 </DockPanel>
+                                <TextBlock Classes="note" Classes.danger="{Binding !ClaudeCodeCliFound}" Margin="0,4,0,0"
+                                           TextWrapping="Wrap" Text="{Binding ClaudeCliStatus}"/>
                             </StackPanel>
 
                             <Border Classes="trow">
@@ -475,7 +477,10 @@
                         <CheckBox Content="OpenCode (the opencode.json path above must be set)" IsChecked="{Binding GitHubOpenCode, Mode=TwoWay}"
                                   IsVisible="{Binding UseOpenCode}"/>
                         <CheckBox Content="Claude Code (added for your user account with the claude command)" IsChecked="{Binding GitHubClaude, Mode=TwoWay}"
-                                  IsVisible="{Binding UseClaudeCode}"/>
+                                  IsVisible="{Binding ShowGitHubClaude}"/>
+                        <TextBlock Classes="note danger" TextWrapping="Wrap" Margin="0,2,0,2"
+                                   IsVisible="{Binding ShowGitHubClaudeMissing}"
+                                   Text="Claude Code: the claude program was not found, so GitHub can't be added to it from here. Install Claude Code, then reopen Setup."/>
 
                         <Border Classes="trow" Margin="0,8,0,0">
                             <DockPanel>
