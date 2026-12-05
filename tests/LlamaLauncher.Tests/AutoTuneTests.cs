@@ -120,6 +120,36 @@ public class AutoTuneTests
     }
 
     [Fact]
+    public void ComputeBuffer_IsCountedOnEveryGpu()
+    {
+        // A layer split gives each GPU its own compute buffer, and the context-dependent part repeats on each.
+        var info = Inkling();
+        var cfg = new ModelConfig { FileName = "m.gguf", ContextSize = 131072, UBatchSize = 256, GpuLayers = 99 };
+        var one = VramEstimator.Estimate(cfg, info, InklingFileBytes(info), gpuCount: 1);
+        var two = VramEstimator.Estimate(cfg, info, InklingFileBytes(info), gpuCount: 2);
+
+        Assert.Equal(2 * one.ComputeGb, two.ComputeGb, 9);
+        Assert.Equal(one.OverheadGb, two.OverheadPerGpuGb, 9);
+        Assert.Equal(one.TotalGb + one.OverheadGb, two.TotalGb, 9);
+    }
+
+    [Fact]
+    public void OpOffloadCopies_AreCountedOnce_OnMultipleGpus()
+    {
+        var info = Inkling();
+        var cfg = new ModelConfig
+        {
+            FileName = "m.gguf", ContextSize = 131072, UBatchSize = 256, GpuLayers = 99,
+            ExtraArgs = "-ot " + AutoTuner.ExpertPattern(new[] { 15, 16, 17 })
+        };
+        var one = VramEstimator.Estimate(cfg, info, InklingFileBytes(info), gpuCount: 1);
+        var two = VramEstimator.Estimate(cfg, info, InklingFileBytes(info), gpuCount: 2);
+
+        Assert.Equal(one.OpOffloadGb, two.OpOffloadGb, 9);
+        Assert.Equal(2 * (one.ComputeGb - one.OpOffloadGb) + one.OpOffloadGb, two.ComputeGb, 9);
+    }
+
+    [Fact]
     public void FitCapacity_UsesFreeMemoryNotCardSize()
     {
         var rig = new[] { new RigGpu(0, "RTX 5070 Ti", 15.9, 1.2) };
@@ -196,6 +226,21 @@ public class AutoTuneTests
 
             Assert.Equal(garage.TotalGb, c.Estimate.TotalGb, 9);
             Assert.True(garage.TotalGb <= capacity * 0.94, $"{c.Goal} would show as Tight ({garage.TotalGb:0.00} of {capacity:0.00} GB)");
+        }
+    }
+
+    [Fact]
+    public void MultiGpuCandidates_ShowExactlyWhatTheGarageWillShow()
+    {
+        foreach (var info in new[] { Dense(100), Dense(300, kvLayers: 8), Dense(300) })
+        foreach (var c in TuneDense(info, Dual5060Ti).Candidates)
+        {
+            var plan = GpuPlanner.Plan(Dual5060Ti.Gpus, c.Config);
+            var garage = VramEstimator.Estimate(c.Config, info, info.Tensors!.Sum(t => t.Bytes), plan.ActiveCount);
+            var capacity = plan.CapacityGb(garage.OverheadPerGpuGb);
+
+            Assert.Equal(garage.TotalGb, c.Estimate.TotalGb, 9);
+            Assert.True(garage.TotalGb <= capacity * 0.94, $"{c.Goal} on {plan.ActiveCount} GPUs would show as Tight");
         }
     }
 

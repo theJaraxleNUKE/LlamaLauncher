@@ -11,7 +11,8 @@ namespace LlamaLauncher.Services;
 /// <param name="KvKnown">False when the GGUF header could not be read, so KV is missing.</param>
 /// <param name="Measured">True when the total comes from a real run, not the estimate.</param>
 /// <param name="GpuCount">GPUs the model is spread over; each carries its own share of <paramref name="OverheadGb"/>.</param>
-/// <param name="ComputeGb">The compute-buffer part of <paramref name="OverheadGb"/> (the rest is CUDA context); 0 when unknown.</param>
+/// <param name="ComputeGb">The compute-buffer part of <paramref name="OverheadGb"/>, summed over the GPUs (the rest is CUDA
+/// context); 0 when unknown.</param>
 /// <param name="OpOffloadGb">The part of <paramref name="ComputeGb"/> that holds GPU copies of looped layers kept on the CPU
 /// (llama.cpp's op offload); 0 with <c>--no-op-offload</c> or when no looped layer is on the CPU.</param>
 public sealed record VramEstimate(double WeightsGb, double KvGb, double OverheadGb, bool KvKnown, bool Measured = false, int GpuCount = 1,
@@ -36,6 +37,9 @@ public sealed record VramEstimate(double WeightsGb, double KvGb, double Overhead
 /// three readings to within 1%. Looped layers whose weights stay on the CPU are copied into the
 /// compute buffer for prompt processing unless <c>--no-op-offload</c> is set (the same logs show
 /// moving them to the CPU saves no VRAM without it), so they are counted there.
+/// With several GPUs (layer split) every GPU has a compute buffer of its own, and the part that grows with
+/// the context repeats on each, so the compute buffer is counted once per GPU. The op-offload copies are
+/// counted once: each looped layer is copied to the one GPU that runs it.
 /// </remarks>
 public static class VramEstimator
 {
@@ -121,7 +125,7 @@ public static class VramEstimator
         var kv = KvBytes(info, ctx, cfg.CacheTypeK, cfg.CacheTypeV, ubatch, gpuShare) / Gb;
 
         var opOffload = HasNoOpOffload(cfg.ExtraArgs) ? 0 : loopedOnCpuBytes / Gb;
-        var compute = ComputeBytes(info, ctx, ubatch, cfg.FlashAttention, gpuShare, computeScale) / Gb + opOffload;
+        var compute = ComputeBytes(info, ctx, ubatch, cfg.FlashAttention, gpuShare, computeScale) / Gb * gpuCount + opOffload;
 
         return new VramEstimate(weights, kv, CudaContextGb * gpuCount + compute, KvKnown: true, GpuCount: gpuCount,
                                 ComputeGb: compute, OpOffloadGb: opOffload);

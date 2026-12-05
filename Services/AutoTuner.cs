@@ -437,7 +437,8 @@ public static class AutoTuner
                         var share = VramEstimator.GpuLayerShare(ngl, _info.BlockCount);
                         var kv = VramEstimator.KvBytes(_info, ctx, k, v, _ubatch, share);
                         var compute = VramEstimator.ComputeBytes(_info, ctx, _ubatch, _flash, share, ComputeScale);
-                        var overhead = VramEstimator.CudaContextGb * plan.ActiveCount + compute / Gb;
+                        // Every GPU in a layer split has a compute buffer of its own (as VramEstimator counts it).
+                        var overhead = (VramEstimator.CudaContextGb + compute / Gb) * plan.ActiveCount;
                         var total = (_gpuWeightBytes[level] + kv) / Gb + overhead;
                         var capacity = plan.CapacityGb(overhead / plan.ActiveCount);
                         _smallestTotalGb = Math.Min(_smallestTotalGb, total);
