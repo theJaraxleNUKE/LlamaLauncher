@@ -41,8 +41,9 @@ public sealed class LlamaServerLauncher
     /// <param name="caps">What the target llama-server build accepts; null treats it as a
     /// pre-<c>--load-mode</c> build. <see cref="Start"/> detects it from the executable.</param>
     /// <param name="serverDirectory">llama-server's working directory, to check a relative --mmproj path; null skips that check.</param>
+    /// <param name="rig">The machine's GPUs (nvidia-smi numbers), or null when unknown; see <see cref="GpuSplitFor"/>.</param>
     public string BuildArguments(ModelConfig cfg, string modelsFolder, ServerCapabilities? caps = null,
-                                 string? serverDirectory = null)
+                                 string? serverDirectory = null, IReadOnlyList<RigGpu>? rig = null)
     {
         caps ??= ServerCapabilities.Legacy;
         var modelPath = Path.Combine(modelsFolder, cfg.FileName);
@@ -58,7 +59,7 @@ public sealed class LlamaServerLauncher
         // host must stay inside its own argument instead of corrupting the command line.
         Add($"--model {QuoteArg(modelPath)}");
         Add($"-ngl {cfg.GpuLayers}");
-        AddGpuSplitArgs(cfg, Add);
+        AddGpuSplitArgs(cfg, rig, Add);
         if (cfg.NCpuMoe > 0) Add($"--n-cpu-moe {cfg.NCpuMoe.ToString(Ci)}");
         if (cfg.FlashAttention) Add("-fa on");
         Add($"-c {cfg.ContextSize}");
@@ -160,9 +161,9 @@ public sealed class LlamaServerLauncher
     /// -sm / -ts / -mg for a profile that spreads over several GPUs. Nothing is added for
     /// the defaults, so single-GPU command lines are unchanged.
     /// </summary>
-    private static void AddGpuSplitArgs(ModelConfig cfg, Action<string> add)
+    private static void AddGpuSplitArgs(ModelConfig cfg, IReadOnlyList<RigGpu>? rig, Action<string> add)
     {
-        var split = GpuSplitFor(cfg);
+        var split = GpuSplitFor(cfg, rig);
         if (split.Mode is not null) add($"-sm {split.Mode}");
         if (split.TensorSplit is not null) add($"-ts {split.TensorSplit}");
         if (split.MainGpuPosition is int position) add($"-mg {position.ToString(Ci)}");
@@ -173,24 +174,56 @@ public sealed class LlamaServerLauncher
     /// <param name="TensorSplit">tensor-split ("3,1"), or null.</param>
     /// <param name="MainGpuPosition">main-gpu as llama-server counts it, or null.</param>
     /// <param name="Devices">The nvidia-smi numbers the profile is limited to; empty = all.</param>
-    internal readonly record struct GpuSplit(string? Mode, string? TensorSplit, int? MainGpuPosition, IReadOnlyList<int> Devices);
+    /// <param name="Note">What was dropped because the machine doesn't have it (a GPU or the main GPU), or null.</param>
+    internal readonly record struct GpuSplit(string? Mode, string? TensorSplit, int? MainGpuPosition, IReadOnlyList<int> Devices,
+                                             string? Note = null);
 
-    internal static GpuSplit GpuSplitFor(ModelConfig cfg)
+    /// <param name="rig">The machine's GPUs, numbered as nvidia-smi numbers them; null or empty when unknown.
+    /// When known, GPUs the profile names that the machine doesn't have are dropped, exactly as
+    /// <see cref="GpuPlanner.Plan"/> drops them for the fit estimate, so the launch never points CUDA at
+    /// a card that isn't there (CUDA_VISIBLE_DEVICES stops at the first missing number, and a -mg past
+    /// the last visible GPU makes llama-server refuse to start). When unknown, the profile is used as saved.</param>
+    internal static GpuSplit GpuSplitFor(ModelConfig cfg, IReadOnlyList<RigGpu>? rig = null)
     {
         var mode = (cfg.SplitMode ?? string.Empty).Trim().ToLowerInvariant();
         var modeArg = mode is GpuPlanner.ModeLayer or GpuPlanner.ModeRow or GpuPlanner.ModeNone ? mode : null;
 
+        var notes = new List<string>();
+        var devices = GpuPlanner.ParseDevices(cfg.GpuDevices);
+        IReadOnlyList<int>? present = rig is { Count: > 0 }
+            ? rig.Select(g => g.Index).Distinct().OrderBy(i => i).ToList()
+            : null;
+
+        if (present is { } known && devices.Count > 0)
+        {
+            var kept = devices.Where(d => known.Contains(d)).ToList();
+            if (kept.Count < devices.Count)
+            {
+                var missing = devices.Where(d => !known.Contains(d)).ToList();
+                notes.Add(kept.Count == 0
+                    ? $"None of this profile's GPUs ({GpuPlanner.JoinIndices(devices)}) are in this machine, so llama-server uses every GPU."
+                    : $"GPU {GpuPlanner.JoinIndices(missing)} {(missing.Count == 1 ? "isn't" : "aren't")} in this machine, " +
+                      $"so llama-server uses GPU {GpuPlanner.JoinIndices(kept)}.");
+            }
+            devices = kept; // none left: every GPU, as the fit estimate assumes
+        }
+
         // --main-gpu counts the GPUs llama-server can see, so with CUDA_VISIBLE_DEVICES (or
         // --device) set it is the position in that list, not the nvidia-smi number.
-        var devices = GpuPlanner.ParseDevices(cfg.GpuDevices);
         int? mainPosition = null;
         if (cfg.MainGpu >= 0)
         {
-            var position = devices.Count == 0 ? cfg.MainGpu : IndexOf(devices, cfg.MainGpu);
-            if (position >= 0) mainPosition = position;
+            var visible = devices.Count > 0 ? devices : present;
+            var position = visible is null ? cfg.MainGpu : IndexOf(visible, cfg.MainGpu);
+            if (position >= 0)
+                mainPosition = position;
+            else
+                notes.Add($"Main GPU {cfg.MainGpu.ToString(Ci)} isn't one of the GPUs llama-server uses, so --main-gpu is " +
+                          "left out and the first GPU in use is the main GPU.");
         }
 
-        return new GpuSplit(modeArg, GpuPlanner.FormatSplit(cfg.TensorSplit), mainPosition, devices);
+        return new GpuSplit(modeArg, GpuPlanner.FormatSplit(cfg.TensorSplit), mainPosition, devices,
+                            notes.Count == 0 ? null : string.Join(" ", notes));
     }
 
     private static int IndexOf(IReadOnlyList<int> list, int value)
@@ -201,30 +234,49 @@ public sealed class LlamaServerLauncher
     }
 
     /// <summary>
-    /// Environment for llama-server. A profile that picks GPUs gets CUDA_VISIBLE_DEVICES,
-    /// and any GPU setting gets CUDA_DEVICE_ORDER=PCI_BUS_ID so CUDA numbers the cards the
-    /// way nvidia-smi does (CUDA's own default puts the fastest card first). A variable the
-    /// user has already set in their environment is left alone. Empty for single-GPU defaults.
+    /// Environment for llama-server. A profile limited to some of the GPUs gets CUDA_VISIBLE_DEVICES
+    /// (its own choice replaces any value inherited from the app's environment). On a machine with
+    /// more than one GPU, or for any profile with GPU settings, CUDA_DEVICE_ORDER=PCI_BUS_ID makes CUDA
+    /// number the cards the way nvidia-smi does (CUDA's own default puts the fastest card first), so
+    /// "GPU 1" in the app, CUDA1 in llama-server's log and -mg all mean the same card; a
+    /// CUDA_DEVICE_ORDER the user has set is kept. Empty for a single-GPU profile with default settings.
     /// </summary>
-    public static IReadOnlyList<KeyValuePair<string, string>> BuildEnvironment(ModelConfig cfg)
+    /// <param name="rig">The machine's GPUs, or null when unknown; see <see cref="GpuSplitFor"/>.</param>
+    public static IReadOnlyList<KeyValuePair<string, string>> BuildEnvironment(ModelConfig cfg, IReadOnlyList<RigGpu>? rig = null)
     {
         var env = new List<KeyValuePair<string, string>>();
-        var devices = GpuPlanner.ParseDevices(cfg.GpuDevices);
-        var touchesGpus = devices.Count > 0 || cfg.MainGpu >= 0 || GpuPlanner.FormatSplit(cfg.TensorSplit) is not null;
+        var split = GpuSplitFor(cfg, rig);
+        var touchesGpus = split.Devices.Count > 0 || split.MainGpuPosition is not null || split.TensorSplit is not null
+                          || rig is { Count: > 1 };
         if (!touchesGpus) return env;
 
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CUDA_DEVICE_ORDER")))
             env.Add(new KeyValuePair<string, string>("CUDA_DEVICE_ORDER", "PCI_BUS_ID"));
-        if (devices.Count > 0)
+        if (split.Devices.Count > 0)
             env.Add(new KeyValuePair<string, string>("CUDA_VISIBLE_DEVICES",
-                string.Join(",", devices.Select(d => d.ToString(Ci)))));
+                string.Join(",", split.Devices.Select(d => d.ToString(Ci)))));
         return env;
     }
 
-    /// <summary>The environment as a shell prefix for the command preview ("set A=1 && " on Windows, "A=1 " elsewhere).</summary>
-    public static string EnvironmentPrefix(ModelConfig cfg)
+    /// <summary>
+    /// A note for the log when llama-server will inherit a CUDA_VISIBLE_DEVICES from the app's own
+    /// environment (the profile uses every GPU, so the app doesn't set one): llama-server then sees
+    /// only those GPUs while the fit checks count every card nvidia-smi lists. Null otherwise.
+    /// </summary>
+    internal static string? InheritedVisibleDevicesNote(ModelConfig cfg, IReadOnlyList<RigGpu>? rig = null)
     {
-        var env = BuildEnvironment(cfg);
+        if (GpuSplitFor(cfg, rig).Devices.Count > 0) return null;
+        var inherited = Environment.GetEnvironmentVariable("CUDA_VISIBLE_DEVICES");
+        if (string.IsNullOrWhiteSpace(inherited)) return null;
+        return $"CUDA_VISIBLE_DEVICES={inherited.Trim()} is set in the environment LlamaLauncher was started from, so " +
+               "llama-server only sees those GPUs, while the fit checks count every GPU nvidia-smi lists. Clear it, or " +
+               "pick the GPUs in the tune sheet instead.";
+    }
+
+    /// <summary>The environment as a shell prefix for the command preview ("set A=1 && " on Windows, "A=1 " elsewhere).</summary>
+    public static string EnvironmentPrefix(ModelConfig cfg, IReadOnlyList<RigGpu>? rig = null)
+    {
+        var env = BuildEnvironment(cfg, rig);
         if (env.Count == 0) return string.Empty;
         return OperatingSystem.IsWindows()
             ? string.Concat(env.Select(e => $"set {e.Key}={e.Value} && "))
@@ -236,15 +288,17 @@ public sealed class LlamaServerLauncher
     /// old server shuts down (up to 5 s, so its GPU memory is free for the new one) and, the
     /// first time per executable, while <c>llama-server --help</c> is probed; call it off the UI thread.
     /// </summary>
-    public void Start(string serverExePath, ModelConfig cfg, string modelsFolder)
+    /// <param name="rig">The machine's GPUs (what the fit checks use), or null when unknown. GPUs the
+    /// profile names that aren't in it are left out of the launch; see <see cref="GpuSplitFor"/>.</param>
+    public void Start(string serverExePath, ModelConfig cfg, string modelsFolder, IReadOnlyList<RigGpu>? rig = null)
     {
         lock (_gate)
         {
-            StartLocked(serverExePath, cfg, modelsFolder);
+            StartLocked(serverExePath, cfg, modelsFolder, rig);
         }
     }
 
-    private void StartLocked(string serverExePath, ModelConfig cfg, string modelsFolder)
+    private void StartLocked(string serverExePath, ModelConfig cfg, string modelsFolder, IReadOnlyList<RigGpu>? rig)
     {
         // Check what can be checked BEFORE stopping the running server, so a profile that can't
         // start (wrong exe path, missing model file) doesn't leave the user with no server at all.
@@ -258,7 +312,7 @@ public sealed class LlamaServerLauncher
 
         var caps = ServerCapabilities.Detect(serverExePath, out var capsWarning);
         var serverDirectory = Path.GetDirectoryName(serverExePath) ?? Environment.CurrentDirectory;
-        var args = BuildArguments(cfg, modelsFolder, caps, serverDirectory);
+        var args = BuildArguments(cfg, modelsFolder, caps, serverDirectory, rig);
 
         Stop(); // guarantee a single running server (the lock is re-entrant)
 
@@ -272,7 +326,7 @@ public sealed class LlamaServerLauncher
             CreateNoWindow = true,
             WorkingDirectory = serverDirectory
         };
-        var env = BuildEnvironment(cfg);
+        var env = BuildEnvironment(cfg, rig);
         foreach (var (key, value) in env) psi.Environment[key] = value;
 
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -305,6 +359,8 @@ public sealed class LlamaServerLauncher
         // Masked: Extra Arguments may carry --api-key, --hf-token or a URL with a password, and the log can be copied.
         OutputReceived?.Invoke(SecretMask.MaskCommandLine($"> {QuoteArg(serverExePath)} {args}"));
         if (capsWarning is not null) OutputReceived?.Invoke("WARNING: " + capsWarning);
+        if (GpuSplitFor(cfg, rig).Note is { } gpuNote) OutputReceived?.Invoke("NOTE: " + gpuNote);
+        if (InheritedVisibleDevicesNote(cfg, rig) is { } inheritedNote) OutputReceived?.Invoke("NOTE: " + inheritedNote);
         if (caps.LoadModeNote(cfg.NoMmap, cfg.Mlock) is { } loadNote) OutputReceived?.Invoke("NOTE: " + loadNote);
         ExtraArgs.Expand(cfg.ExtraArgs, modelsFolder, serverDirectory, out var note);
         if (note is not null) OutputReceived?.Invoke("NOTE: " + note);

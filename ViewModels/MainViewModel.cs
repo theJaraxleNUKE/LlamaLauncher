@@ -412,7 +412,7 @@ public sealed partial class MainViewModel : ObservableObject
         var path = ResolveIniPath();
         try
         {
-            var count = _presetIni.Write(_config, path, caps, capsWarning, out var changed);
+            var count = _presetIni.Write(_config, path, caps, capsWarning, out var changed, LaunchRig());
             if (announce)
                 AppendLog(changed
                     ? $"Wrote llama-server preset ({count} model(s)): {path}"
@@ -1015,11 +1015,12 @@ public sealed partial class MainViewModel : ObservableObject
             // is free) and may run llama-server --help the first time; neither should freeze the window.
             var serverPath = ServerPath;
             var modelsFolder = ModelsFolder;
+            var rig = LaunchRig(); // GPUs the profile names but the machine lacks are left out of the launch
             _starting = true;
             RaiseCommands();
             try
             {
-                await Task.Run(() => _launcher.Start(serverPath, cfg, modelsFolder));
+                await Task.Run(() => _launcher.Start(serverPath, cfg, modelsFolder, rig));
             }
             finally
             {

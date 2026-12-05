@@ -77,6 +77,18 @@ public sealed partial class MainViewModel
         return rig;
     }
 
+    /// <summary>
+    /// The GPUs llama-server will actually find, for the command line, the environment and the
+    /// preset: what nvidia-smi reports when it reports anything (CUDA sees the same cards, in the
+    /// same order with CUDA_DEVICE_ORDER=PCI_BUS_ID), otherwise the Setup list. A profile's GPU that
+    /// isn't here is left out of the launch rather than handed to CUDA.
+    /// </summary>
+    private IReadOnlyList<RigGpu> LaunchRig()
+    {
+        var detected = Telemetry.DetectedGpus;
+        return detected.Count > 0 ? detected : CurrentRig();
+    }
+
     /// <summary>True with two or more GPUs, which shows the tune sheet's GPUs section.</summary>
     public bool IsMultiGpu => CurrentRig().Count > 1;
 
