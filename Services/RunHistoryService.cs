@@ -129,7 +129,10 @@ public sealed class RunHistoryService
     }
 
     /// <summary>The settings that change memory use; used to decide whether a measurement still applies.</summary>
-    public static string SignatureFor(Models.ModelConfig cfg)
+    /// <param name="activeGpus">GPUs the run spreads over (<see cref="GpuPlan.ActiveCount"/>). Each GPU
+    /// adds its own CUDA context and buffers, so the same profile measured on one card isn't reused for
+    /// a machine where it spreads over two. Only appended above one, so single-GPU measurements stay valid.</param>
+    public static string SignatureFor(Models.ModelConfig cfg, int activeGpus = 1)
     {
         var sig = string.Join('|', cfg.FileName, cfg.ContextSize, cfg.GpuLayers, cfg.CacheTypeK, cfg.CacheTypeV,
                               cfg.NCpuMoe, cfg.Parallel, cfg.UBatchSize, cfg.BatchSize, cfg.SpeculativeEnabled, cfg.SpecType,
@@ -147,8 +150,10 @@ public sealed class RunHistoryService
         // buffers). Only appended when set, so single-GPU profiles keep their measurements.
         var hasGpuSettings = !string.IsNullOrWhiteSpace(cfg.GpuDevices) || !string.IsNullOrWhiteSpace(cfg.SplitMode)
                              || !string.IsNullOrWhiteSpace(cfg.TensorSplit) || cfg.MainGpu >= 0;
-        return hasGpuSettings
-            ? string.Join('|', sig, "gpu", cfg.GpuDevices?.Trim(), cfg.SplitMode?.Trim(), cfg.TensorSplit?.Trim(), cfg.MainGpu)
+        if (hasGpuSettings)
+            sig = string.Join('|', sig, "gpu", cfg.GpuDevices?.Trim(), cfg.SplitMode?.Trim(), cfg.TensorSplit?.Trim(), cfg.MainGpu);
+        return activeGpus > 1
+            ? sig + "|gpus=" + activeGpus.ToString(System.Globalization.CultureInfo.InvariantCulture)
             : sig;
     }
 }

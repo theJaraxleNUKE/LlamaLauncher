@@ -46,12 +46,13 @@ public sealed class PresetIniService
     /// <paramref name="caps"/> must already be known (see <see cref="ServerCapabilities.TryGetCached"/>):
     /// detecting it here would run <c>llama-server --help</c> on the caller's (UI) thread.
     /// <paramref name="changed"/> is false when the file already had exactly this content and
-    /// was left alone.
+    /// was left alone. <paramref name="rig"/> is the machine's GPUs, as for <see cref="Build"/>.
     /// </summary>
-    public int Write(AppConfig config, string path, ServerCapabilities caps, string? capsWarning, out bool changed)
+    public int Write(AppConfig config, string path, ServerCapabilities caps, string? capsWarning, out bool changed,
+                     IReadOnlyList<RigGpu>? rig = null)
     {
         var configured = config.Models.Values.Where(m => m.IsConfigured).ToList();
-        var text = Build(config, path, caps, capsWarning);
+        var text = Build(config, path, caps, capsWarning, rig);
 
         changed = true;
         try
@@ -72,7 +73,10 @@ public sealed class PresetIniService
     /// <summary>Builds the full INI text. <paramref name="selfPath"/> is only used in the header comment.</summary>
     /// <param name="caps">What the llama-server build accepts; null treats it as a pre-<c>--load-mode</c> build.</param>
     /// <param name="capsWarning">Why <paramref name="caps"/> could not be detected, if so.</param>
-    public string Build(AppConfig config, string? selfPath = null, ServerCapabilities? caps = null, string? capsWarning = null)
+    /// <param name="rig">The machine's GPUs, or null when unknown. GPUs a profile names that aren't in it
+    /// are left out, as the launcher leaves them out (see <see cref="LlamaServerLauncher.GpuSplitFor"/>).</param>
+    public string Build(AppConfig config, string? selfPath = null, ServerCapabilities? caps = null, string? capsWarning = null,
+                        IReadOnlyList<RigGpu>? rig = null)
     {
         caps ??= ServerCapabilities.Legacy;
         var configured = config.Models.Values.Where(m => m.IsConfigured).ToList();
@@ -86,9 +90,10 @@ public sealed class PresetIniService
         var self = OneLine(string.IsNullOrWhiteSpace(selfPath) ? "config.ini" : selfPath);
         host = OneLine(host);
 
-        // The app runs llama-server with CUDA_DEVICE_ORDER=PCI_BUS_ID whenever a profile picks
-        // GPUs, so "device = CUDA1" means nvidia-smi's GPU 1. The router must be started the same way.
-        var usesGpuSettings = configured.Any(m => LlamaServerLauncher.BuildEnvironment(m).Count > 0);
+        // The app runs llama-server with CUDA_DEVICE_ORDER=PCI_BUS_ID on a multi-GPU machine and
+        // whenever a profile picks GPUs, so "device = CUDA1" means nvidia-smi's GPU 1. The router
+        // must be started the same way.
+        var usesGpuSettings = configured.Any(m => LlamaServerLauncher.BuildEnvironment(m, rig).Count > 0);
         var envPrefix = !usesGpuSettings ? string.Empty
             : OperatingSystem.IsWindows() ? "set CUDA_DEVICE_ORDER=PCI_BUS_ID && " : "CUDA_DEVICE_ORDER=PCI_BUS_ID ";
 
@@ -116,7 +121,7 @@ public sealed class PresetIniService
         if (usesGpuSettings)
         {
             sb.AppendLine(";");
-            sb.AppendLine("; Some profiles pick GPUs. \"device = CUDA<n>\" uses nvidia-smi's GPU numbers only when");
+            sb.AppendLine("; \"device = CUDA<n>\" and \"main-gpu\" use nvidia-smi's GPU numbers only when");
             sb.AppendLine("; CUDA_DEVICE_ORDER=PCI_BUS_ID is set for the router, as in the command above.");
         }
         sb.AppendLine(";");
@@ -148,7 +153,8 @@ public sealed class PresetIniService
 
             // Multi-GPU: the same -sm/-ts/-mg the launcher passes, and --device in place of the
             // CUDA_VISIBLE_DEVICES the launcher sets (a preset can't set environment variables).
-            var gpu = LlamaServerLauncher.GpuSplitFor(m);
+            var gpu = LlamaServerLauncher.GpuSplitFor(m, rig);
+            if (gpu.Note is not null) warnings.Add($"[{section}] {gpu.Note}");
             if (gpu.Devices.Count > 0)
                 Kv(sb, "device", string.Join(",", gpu.Devices.Select(d => "CUDA" + d.ToString(Ci))));
             if (gpu.Mode is not null) Kv(sb, "split-mode", gpu.Mode);

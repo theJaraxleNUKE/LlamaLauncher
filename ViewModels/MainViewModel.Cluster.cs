@@ -257,7 +257,7 @@ public sealed partial class MainViewModel
     {
         if (_history is null) return;
         var stats = _history.GetOrAdd(cfg.ProfileName);
-        var signature = RunHistoryService.SignatureFor(cfg);
+        var signature = RunHistoryService.SignatureFor(cfg, GpuPlanner.Plan(CurrentRig(), cfg).ActiveCount);
         if (stats.VramSignature != signature)
         {
             stats.VramSignature = signature;
@@ -408,7 +408,7 @@ public sealed partial class MainViewModel
         var capacity = plan.CapacityGb(estimate.OverheadPerGpuGb);
 
         if (_history?.Get(cfg.ProfileName) is { PeakVramGb: > 0 } stats
-            && stats.VramSignature == RunHistoryService.SignatureFor(cfg))
+            && stats.VramSignature == RunHistoryService.SignatureFor(cfg, plan.ActiveCount))
             return new FitInput(estimate, stats.PeakVramGb, true, plan, capacity, rig.Count);
 
         return new FitInput(estimate, estimate.TotalGb, false, plan, capacity, rig.Count);
@@ -613,8 +613,9 @@ public sealed partial class MainViewModel
 
         var exe = string.IsNullOrWhiteSpace(ServerPath) ? "llama-server" : Path.GetFileName(ServerPath);
         var cfg = Editor.ToModel();
-        CommandPreview = LlamaServerLauncher.EnvironmentPrefix(cfg) + exe + " "
+        var rig = LaunchRig();
+        CommandPreview = LlamaServerLauncher.EnvironmentPrefix(cfg, rig) + exe + " "
                          + _launcher.BuildArguments(cfg, _config.ModelsFolder, _caps,
-                             string.IsNullOrWhiteSpace(ServerPath) ? null : Path.GetDirectoryName(ServerPath));
+                             string.IsNullOrWhiteSpace(ServerPath) ? null : Path.GetDirectoryName(ServerPath), rig);
     }
 }
