@@ -10,7 +10,13 @@ namespace LlamaLauncher.Services;
 /// <param name="Index">nvidia-smi GPU number (0 is the first card).</param>
 /// <param name="Name">Card name for display, such as "RTX 5060 Ti".</param>
 /// <param name="MemoryGb">Card memory in GB.</param>
-public sealed record RigGpu(int Index, string Name, double MemoryGb);
+/// <param name="ReservedGb">Memory other programs (Windows, the desktop, a browser, a game) were using on this card
+/// while no model was loaded, in GB; 0 when unknown. llama-server can only use what is left.</param>
+public sealed record RigGpu(int Index, string Name, double MemoryGb, double ReservedGb = 0)
+{
+    /// <summary>Memory llama-server can use on this card: <see cref="MemoryGb"/> minus <see cref="ReservedGb"/>.</summary>
+    public double AvailableGb => Math.Max(0, MemoryGb - Math.Max(0, ReservedGb));
+}
 
 /// <summary>How a profile spreads over the machine's GPUs, and how much it can use.</summary>
 /// <param name="Gpus">The GPUs the profile runs on, in nvidia-smi order.</param>
@@ -29,11 +35,15 @@ public sealed record GpuPlan(IReadOnlyList<RigGpu> Gpus, IReadOnlyList<double> S
     /// <summary>Memory on the GPUs the profile uses, in GB.</summary>
     public double MemoryGb => Mode == GpuPlanner.ModeNone ? Main?.MemoryGb ?? 0 : Gpus.Sum(g => g.MemoryGb);
 
+    /// <summary>Memory left for llama-server on the GPUs the profile uses (card memory minus what other programs use), in GB.</summary>
+    public double AvailableGb => Mode == GpuPlanner.ModeNone ? Main?.AvailableGb ?? 0 : Gpus.Sum(g => g.AvailableGb);
+
     /// <summary>True when the machine's GPUs are unknown (no card picked, none detected).</summary>
     public bool Unknown => Gpus.Count == 0;
 
     /// <summary>
-    /// The most memory the profile can use in all, in GB, before the fullest GPU runs out.
+    /// The most memory the profile can use in all, in GB, before the fullest GPU runs out. Counts only
+    /// what other programs leave free on each card (<see cref="RigGpu.AvailableGb"/>).
     /// Each active GPU also carries <paramref name="perGpuOverheadGb"/> of buffers of its own,
     /// so with an even split over equal cards this is simply their combined memory, and an
     /// uneven tensor split lowers it to whatever fills the tightest card first.
@@ -41,14 +51,14 @@ public sealed record GpuPlan(IReadOnlyList<RigGpu> Gpus, IReadOnlyList<double> S
     public double CapacityGb(double perGpuOverheadGb)
     {
         if (Unknown) return 0;
-        if (Mode == GpuPlanner.ModeNone || Gpus.Count == 1) return (Main ?? Gpus[0]).MemoryGb;
+        if (Mode == GpuPlanner.ModeNone || Gpus.Count == 1) return (Main ?? Gpus[0]).AvailableGb;
 
         var o = Math.Max(0, perGpuOverheadGb);
         var spread = double.MaxValue;
         for (var i = 0; i < Gpus.Count; i++)
         {
             if (Shares[i] <= 0) continue;
-            spread = Math.Min(spread, Math.Max(0, Gpus[i].MemoryGb - o) / Shares[i]);
+            spread = Math.Min(spread, Math.Max(0, Gpus[i].AvailableGb - o) / Shares[i]);
         }
         return spread == double.MaxValue ? 0 : spread + o * Gpus.Count;
     }
@@ -137,8 +147,8 @@ public static class GpuPlanner
         else
         {
             // llama.cpp's own default: split in proportion to each device's free memory.
-            var sum = used.Sum(g => g.MemoryGb);
-            shares = used.Select(g => sum > 0 ? g.MemoryGb / sum : 1d / used.Count).ToList();
+            var sum = used.Sum(g => g.AvailableGb);
+            shares = used.Select(g => sum > 0 ? g.AvailableGb / sum : 1d / used.Count).ToList();
         }
 
         return new GpuPlan(used, shares, mode, main, isCustom, Notes());

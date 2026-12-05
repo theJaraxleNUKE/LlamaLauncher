@@ -23,6 +23,18 @@ public sealed class ProfileRunStats
     /// </summary>
     public string VramSignature { get; set; } = string.Empty;
 
+    /// <summary>
+    /// llama.cpp's own memory breakdown from the last run, summed over the GPUs, in MiB: model weights,
+    /// KV cache ("context") and compute buffers. 0 when the build didn't print one. Auto-tune and the
+    /// Garage use the compute figure to correct their estimate for this model file.
+    /// </summary>
+    public double ModelMiB { get; set; }
+    public double ContextMiB { get; set; }
+    public double ComputeMiB { get; set; }
+
+    /// <summary>The <see cref="RunHistoryService.SignatureFor"/> of the settings the breakdown was printed for.</summary>
+    public string BreakdownSignature { get; set; } = string.Empty;
+
     public DateTime UpdatedUtc { get; set; }
 }
 

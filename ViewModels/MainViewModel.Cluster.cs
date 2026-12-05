@@ -404,7 +404,8 @@ public sealed partial class MainViewModel
         var info = CachedInfo(cfg.FileName);
         var rig = CurrentRig();
         var plan = GpuPlanner.Plan(rig, cfg);
-        var estimate = VramEstimator.Estimate(cfg, info, FileBytes(ModelPath(cfg.FileName)), plan.ActiveCount);
+        var estimate = VramEstimator.Estimate(cfg, info, FileBytes(ModelPath(cfg.FileName)), plan.ActiveCount,
+                                              ComputeScaleFor(cfg.FileName));
         var capacity = plan.CapacityGb(estimate.OverheadPerGpuGb);
 
         if (_history?.Get(cfg.ProfileName) is { PeakVramGb: > 0 } stats
@@ -455,7 +456,8 @@ public sealed partial class MainViewModel
         var source = measured
             ? "Measured on your last run with these settings."
             : estimate.KvKnown
-                ? "Estimated from the file size and the KV cache for this context. The real figure replaces it after the model runs."
+                ? "Estimated from the model's tensors, the KV cache and compute buffers for this context, against the memory " +
+                  "left free on the GPU. The real figure replaces it after the model runs."
                 : "Estimated from the file size only (the model's header couldn't be read). The real figure replaces it after the model runs.";
         if (rigCount > 1) source += " " + plan.Describe();
 
@@ -490,6 +492,7 @@ public sealed partial class MainViewModel
             RefreshGarage();
             if (Editor is not null) Editor.LayerCount = LayerCountFor(Editor.FileName);
             OnEditorChanged();
+            AutoTuneNewModels();
         }), TaskScheduler.Default);
     }
 
@@ -525,6 +528,7 @@ public sealed partial class MainViewModel
 
     private void OnEditorChanged()
     {
+        UpdateAutoTuneForEditor();
         OnPropertyChanged(nameof(GarageSelection));
         UpdateStartButton();
         OpenTuneSheetCommand?.RaiseCanExecuteChanged();

@@ -83,6 +83,17 @@
             <Setter Property="BorderBrush" Value="#6A2E3A"/>
         </Style>
 
+        <!-- Auto-tune cards: llama.cpp's own check of each recommendation. -->
+        <Style Selector="TextBlock.check">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.check.ok">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.check.bad">
+            <Setter Property="Foreground" Value="{DynamicResource WarnBrush}"/>
+        </Style>
         <Style Selector="Path.chev">
             <Setter Property="RenderTransform" Value="rotate(0deg)"/>
         </Style>
@@ -427,6 +438,62 @@
                         <TextBlock Classes="h" Text="Quick tune"/>
                         <TextBlock Classes="sub" Text="Edits the selected profile. Load saves them."/>
                     </StackPanel>
+
+                    <!-- Auto-tune: recommended layouts for this model on this PC -->
+                    <Border Background="#18222F" BorderBrush="#2B3A52" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                        <StackPanel Spacing="8">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Classes="small" VerticalAlignment="Top"
+                                        Content="{Binding AutoTuneButtonText}" Command="{Binding AutoTuneCommand}"/>
+                                <StackPanel Spacing="2" Margin="0,0,8,0">
+                                    <TextBlock Text="Auto-tune" FontWeight="SemiBold" FontSize="13"/>
+                                    <TextBlock Classes="sub" Text="{Binding AutoTuneStatus}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <TextBlock Classes="sub" Text="{Binding RetuneNotice}" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource WarnBrush}" IsVisible="{Binding HasRetuneNotice}"/>
+
+                            <ItemsControl ItemsSource="{Binding TuneRecommendations}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#2B5A58" BorderThickness="1" CornerRadius="7" Padding="9,7"
+                                                Margin="0,0,0,6" ToolTip.Tip="{Binding ReasonsText}">
+                                            <StackPanel Spacing="3">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5"/>
+                                                <TextBlock Text="{Binding Headline}" FontSize="12" TextWrapping="Wrap"/>
+                                                <TextBlock Classes="sub" Text="{Binding Detail}" TextWrapping="Wrap"/>
+                                                <TextBlock Classes="check" Classes.ok="{Binding CheckPassed}" Classes.bad="{Binding CheckFailed}"
+                                                           Text="{Binding CheckText}" TextWrapping="Wrap" IsVisible="{Binding HasCheck}"/>
+                                                <TextBlock Classes="sub" Text="{Binding ReasonsText}" TextWrapping="Wrap"
+                                                           IsVisible="{Binding ShowReasons}" Margin="0,2,0,0"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,0,0">
+                                                    <Button Classes="small" Content="Apply" Command="{Binding ApplyCommand}"
+                                                            ToolTip.Tip="Puts these settings into the selected profile (Save or Load keeps them)."/>
+                                                    <Button Classes="small" Content="Save as new" Command="{Binding SaveAsNewCommand}"
+                                                            ToolTip.Tip="Keeps the selected profile as it is and adds a new profile with these settings."/>
+                                                    <Button Classes="small" Content="{Binding ReasonsButtonText}" Command="{Binding ToggleReasonsCommand}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <StackPanel Spacing="2">
+                                <TextBlock Classes="sub" Text="Keep my own settings for:"/>
+                                <WrapPanel>
+                                    <CheckBox Content="Context" Margin="0,0,10,0" IsChecked="{Binding Editor.LockContext, Mode=TwoWay, FallbackValue=False}"/>
+                                    <CheckBox Content="KV cache" Margin="0,0,10,0" IsChecked="{Binding Editor.LockCacheType, Mode=TwoWay, FallbackValue=False}"/>
+                                    <CheckBox Content="Placement" Margin="0,0,10,0" IsChecked="{Binding Editor.LockPlacement, Mode=TwoWay, FallbackValue=False}"
+                                              ToolTip.Tip="GPU layers, which expert layers stay in RAM (-ot), --no-op-offload and memory mapping."/>
+                                    <CheckBox Content="Threads" Margin="0,0,10,0" IsChecked="{Binding Editor.LockThreads, Mode=TwoWay, FallbackValue=False}"/>
+                                    <CheckBox Content="GPUs" Margin="0,0,10,0" IsChecked="{Binding Editor.LockGpus, Mode=TwoWay, FallbackValue=False}"
+                                              ToolTip.Tip="Which GPUs the profile uses and how it splits over them."/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
 
                     <StackPanel Spacing="6">
                         <Grid>

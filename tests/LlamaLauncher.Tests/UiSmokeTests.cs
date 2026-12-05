@@ -335,6 +335,42 @@ public class UiSmokeTests(ITestOutputHelper output)
         win.Close();
     }
 
+    // ---- Quick tune: auto-tune card ----
+
+    /// <summary>The Auto-tune card loads, its lock boxes are there, and a recommendation card binds its text and buttons.</summary>
+    [AvaloniaFact]
+    public void QuickTune_AutoTuneCard_ShowsRecommendations()
+    {
+        var win = new LlamaLauncher.MainWindow();
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Assert.Contains(All<Button>(win), b => b.Content as string is "Auto-tune" or "Tune again");
+        var locks = All<CheckBox>(win).Select(c => c.Content as string).ToList();
+        Assert.Contains("Context", locks);
+        Assert.Contains("Placement", locks);
+        Assert.Contains("GPUs", locks);
+
+        var info = AutoTuneTests.Inkling();
+        var request = new AutoTuneRequest(new LlamaLauncher.Models.ModelConfig { FileName = "Inkling-2-Mini-IQ4_NL.gguf", UBatchSize = 256 },
+            info, info.Tensors!.Sum(t => t.Bytes), AutoTuneTests.Rtx5070());
+        var candidate = AutoTuner.Tune(request).Candidates.First(c => c.Goal == TuneGoal.Balanced);
+        var vm = (MainViewModel)win.DataContext!;
+        var applied = 0;
+        var rec = new TuneRecommendation(candidate, _ => applied++, _ => { });
+        rec.SetCheck(FitParamsProbe.Parse("projected to use 9950 MiB of device memory vs. 11000 MiB of free device memory"));
+        vm.TuneRecommendations.Add(rec);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var texts = All<TextBlock>(win).Select(t => t.Text ?? string.Empty).ToList();
+        Assert.Contains("Balanced (recommended)", texts);
+        Assert.Contains(texts, t => t.StartsWith("128K · q4_0", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.Contains("1050 MiB spare", StringComparison.Ordinal));
+        All<Button>(win).First(b => b.Content as string == "Apply").Command!.Execute(null);
+        Assert.Equal(1, applied);
+        win.Close();
+    }
+
     // ---- Agent tools: Claude Code button ----
 
     [AvaloniaFact]
