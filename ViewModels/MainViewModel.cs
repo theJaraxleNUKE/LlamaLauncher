@@ -64,6 +64,7 @@ public sealed partial class MainViewModel : ObservableObject
         InitializeAutoTune();
         InitializeGpuCommands();
         InitializePushCommands();
+        InitializeShareCommands();
 
         _launcher.OutputReceived += line => Dispatch(() =>
         {
