@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 namespace LlamaLauncher.Tests;
 
 /// <summary>The top-bar Share button and the links it builds.</summary>
+[Collection(HeadlessUi.Collection)]   // has an [AvaloniaFact]: must not run beside UiSmokeTests
 public class ShareTests(ITestOutputHelper output)
 {
     private const string Releases = "https://github.com/theJaraxleNUKE/LlamaLauncher/releases";

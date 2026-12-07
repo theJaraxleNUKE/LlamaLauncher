@@ -17,7 +17,7 @@ namespace LlamaLauncher;
 
 public partial class MainWindow : Window
 {
-    private readonly MainViewModel _viewModel = new();
+    private readonly MainViewModel _viewModel;
     private ScrollViewer? _logScroller;
     private Button? _copyLogButton;
     private Button? _copyCommandButton;
@@ -25,8 +25,14 @@ public partial class MainWindow : Window
     private bool _closeConfirmed;
     private bool _closePromptOpen;
 
-    public MainWindow()
+    public MainWindow() : this(new MainViewModel())
     {
+    }
+
+    /// <summary>Shows <paramref name="viewModel"/> (tests pass one that reads a scratch config).</summary>
+    internal MainWindow(MainViewModel viewModel)
+    {
+        _viewModel = viewModel;
         InitializeComponent();
 
         _logScroller = this.FindControl<ScrollViewer>("LogScroller");

@@ -148,7 +148,7 @@ public sealed partial class MainViewModel
         }
 
         foreach (var c in result.Candidates)
-            TuneRecommendations.Add(new TuneRecommendation(c, ApplyRecommendation, SaveRecommendationAsNew));
+            TuneRecommendations.Add(NewRecommendation(c));
 
         var corrected = Math.Abs(computeScale - 1) > 0.02
             ? string.Format(CultureInfo.InvariantCulture, " Compute buffer corrected x{0:0.00} from your last run of this model.", computeScale)
@@ -157,6 +157,10 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(HasTuneRecommendations));
         OnPropertyChanged(nameof(AutoTuneButtonText));
     }
+
+    /// <summary>A recommendation card whose Apply and Save as new buttons act on this view model.</summary>
+    internal TuneRecommendation NewRecommendation(TuneCandidate candidate)
+        => new(candidate, ApplyRecommendation, SaveRecommendationAsNew);
 
     private void ClearRecommendations()
     {
@@ -209,11 +213,19 @@ public sealed partial class MainViewModel
         if (result.Candidates.Count > 0) await VerifyRecommendationsAsync(again, key, token, retried: true);
     }
 
+    /// <summary>
+    /// Puts the recommendation into the selected profile and saves it straight away, so there is no
+    /// separate Save to press afterwards. Any other unsaved edits in the profile are saved with it.
+    /// </summary>
     private void ApplyRecommendation(TuneRecommendation rec)
     {
-        if (Editor is null) return;
+        if (Editor is null || _selectedModel is null) return;
+        var name = Editor.ProfileName;
+        var running = _runningProfile is not null && string.Equals(_runningProfile, _selectedModel.ProfileName, StringComparison.Ordinal);
         Editor.ApplyTuned(rec.Candidate.Config);
-        AppendLog($"Auto-tune: applied {rec.Candidate.Title} to \"{Editor.ProfileName}\" ({rec.Headline}). Save or Load to keep it.");
+        Save();
+        AppendLog($"Auto-tune: applied {rec.Candidate.Title} to \"{name}\" and saved it ({rec.Headline})." +
+                  (running ? " Load it again to run with these settings." : string.Empty));
     }
 
     private void SaveRecommendationAsNew(TuneRecommendation rec)

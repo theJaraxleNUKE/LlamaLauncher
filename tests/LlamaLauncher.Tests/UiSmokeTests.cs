@@ -23,9 +23,21 @@ public static class TestAppBuilder
 }
 
 /// <summary>
+/// Every test class with [AvaloniaFact] / [AvaloniaTheory] tests joins this collection. xUnit runs test
+/// classes in parallel, and two classes driving the headless dispatcher at once fail at random with
+/// PlatformNotSupportedException in Dispatcher.PushFrame; one collection runs them one after another.
+/// </summary>
+[CollectionDefinition(HeadlessUi.Collection, DisableParallelization = true)]
+public sealed class HeadlessUi
+{
+    public const string Collection = "headless-ui";
+}
+
+/// <summary>
 /// Renders the real windows headlessly. This proves the XAML (including the new Kilo cards) loads,
 /// binds, and draws; it is not a substitute for looking at the app on screen.
 /// </summary>
+[Collection(HeadlessUi.Collection)]
 public class UiSmokeTests(ITestOutputHelper output)
 {
     public static string ShotDir => Path.Combine(AppContext.BaseDirectory, "screenshots");
@@ -368,6 +380,116 @@ public class UiSmokeTests(ITestOutputHelper output)
         Assert.Contains(texts, t => t.Contains("1050 MiB spare", StringComparison.Ordinal));
         All<Button>(win).First(b => b.Content as string == "Apply").Command!.Execute(null);
         Assert.Equal(1, applied);
+        win.Close();
+    }
+
+    /// <summary>
+    /// Apply on an auto-tune card used to only change the editor, so the profile still had to be saved
+    /// with the Save button further down Quick tune. It now saves the profile in the same step, and the
+    /// profile stays selected in the Garage (saving used to leave nothing highlighted, so the tile had to
+    /// be clicked again).
+    /// </summary>
+    [AvaloniaFact]
+    public void QuickTune_AutoTuneApply_SavesTheProfile_AndKeepsItSelected()
+    {
+        using var t = new TempDir();
+        const string file = "Inkling-2-Mini-IQ4_NL.gguf";
+        var models = Path.Combine(t.Path, "models");
+        Directory.CreateDirectory(models);
+        File.WriteAllBytes(Path.Combine(models, file), new byte[64]);
+        File.WriteAllBytes(Path.Combine(models, "Other-Q4_K_M.gguf"), new byte[64]);
+        var configPath = t.File("config.json");
+        File.WriteAllText(configPath, System.Text.Json.JsonSerializer.Serialize(new LlamaLauncher.Models.AppConfig
+        {
+            ModelsFolder = models,
+            Models =
+            {
+                ["Inkling"] = new LlamaLauncher.Models.ModelConfig
+                {
+                    ProfileName = "Inkling", FileName = file, IsConfigured = true, ContextSize = 8192
+                },
+                ["Other"] = new LlamaLauncher.Models.ModelConfig
+                {
+                    ProfileName = "Other", FileName = "Other-Q4_K_M.gguf", IsConfigured = true
+                }
+            }
+        }));
+
+        var vm = new MainViewModel(new ConfigService(configPath));
+        var win = new LlamaLauncher.MainWindow(vm);
+        vm.ConfirmConfigSync = null;
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var garage = All<ListBox>(win).Single(l => l.Classes.Contains("garage"));
+        var inkling = vm.Models.Single(m => m.ProfileName == "Inkling");
+        vm.GarageSelection = inkling;                                        // as if the tile was clicked
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Same(inkling, garage.SelectedItem);
+
+        var info = AutoTuneTests.Inkling();
+        var request = new AutoTuneRequest(new LlamaLauncher.Models.ModelConfig { FileName = file, UBatchSize = 256 },
+            info, info.Tensors!.Sum(x => x.Bytes), AutoTuneTests.Rtx5070());
+        var candidate = AutoTuner.Tune(request).Candidates.First(c => c.Goal == TuneGoal.Balanced);
+        Assert.NotEqual(8192, candidate.Config.ContextSize);
+
+        vm.NewRecommendation(candidate).ApplyCommand.Execute(null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        // Saved: nothing left to save, and the settings are on disk.
+        Assert.False(vm.Editor!.IsDirty);
+        Assert.Equal(candidate.Config.ContextSize, vm.Editor!.ContextSize);
+        var saved = new ConfigService(configPath).Load().Models["Inkling"];
+        Assert.Equal(candidate.Config.ContextSize, saved.ContextSize);
+        Assert.Equal(candidate.Config.TunedFor, saved.TunedFor);
+        Assert.Contains("and saved it", vm.LogText);
+
+        // Still selected: the view model and the Garage agree on a tile that is in the list.
+        Assert.Equal("Inkling", vm.SelectedModel?.ProfileName);
+        Assert.Contains(vm.SelectedModel!, vm.Models);
+        Assert.Same(vm.SelectedModel, garage.SelectedItem);
+
+        // The plain Save button keeps the selection too.
+        vm.Editor!.ContextSize = 65536;
+        vm.SaveCommand.Execute(null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Inkling", vm.SelectedModel?.ProfileName);
+        Assert.Same(vm.SelectedModel, garage.SelectedItem);
+
+        win.Close();                                                        // also shuts the view model down
+    }
+
+    /// <summary>
+    /// With no coding agent picked in Setup, the whole Agent tools panel is hidden and its column
+    /// closes up, so the gauges get the room. Picking any one agent brings it back.
+    /// </summary>
+    [AvaloniaFact]
+    public void AgentToolsPanel_IsHidden_WhenNoCodingAgentIsPicked()
+    {
+        var win = new LlamaLauncher.MainWindow();
+        var vm = (MainViewModel)win.DataContext!;
+        vm.UseClaudeCliForTools(new FakeClaudeToolsCli(installed: false));
+        vm.UseOpenCode = false; vm.UseClaudeCode = false; vm.UseKilo = false;
+        win.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        var header = All<TextBlock>(win).Single(t => t.Text == "Agent tools");
+        var panel = header.GetVisualAncestors().OfType<DockPanel>().First(d => Grid.GetColumn(d) == 0);
+        Assert.False(header.IsEffectivelyVisible);
+        Assert.Equal(0, panel.Bounds.Width);
+        Assert.DoesNotContain(All<TextBlock>(win), t => t.Text == "No coding agents" && t.IsEffectivelyVisible);
+
+        foreach (var pick in new Action<bool>[] { v => vm.UseOpenCode = v, v => vm.UseClaudeCode = v, v => vm.UseKilo = v })
+        {
+            pick(true);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            win.UpdateLayout();
+            Assert.True(header.IsEffectivelyVisible);
+            Assert.Equal(270, panel.Bounds.Width);
+            pick(false);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.False(header.IsEffectivelyVisible);
+        }
         win.Close();
     }
 

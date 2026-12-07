@@ -10,7 +10,7 @@ namespace LlamaLauncher.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject
 {
-    private readonly ConfigService _configService = new();
+    private readonly ConfigService _configService;
     private readonly ModelScanner _scanner = new();
     private readonly LlamaServerLauncher _launcher = new();
     private readonly OpenCodeSyncService _openCode = new();
@@ -33,8 +33,14 @@ public sealed partial class MainViewModel : ObservableObject
         ? string.Empty
         : $"; {HiddenProfileCount} more hidden (model file not in the models folder)";
 
-    public MainViewModel()
+    public MainViewModel() : this(new ConfigService())
     {
+    }
+
+    /// <summary>Uses <paramref name="configService"/> for settings and profiles (tests point it at a scratch file).</summary>
+    internal MainViewModel(ConfigService configService)
+    {
+        _configService = configService;
         _kilo = new KiloSyncService(_kiloCli);
         ApplyKiloFeaturesCommand = new RelayCommand(_ => ApplyKiloFeatures(), _ => UseKilo);
         ApplyKiloCommand = new RelayCommand(_ => ApplyKilo(), _ => CanApplyKilo());
@@ -529,10 +535,13 @@ public sealed partial class MainViewModel : ObservableObject
             Models.Add(new ModelListItem(cfg.ProfileName, cfg.FileName, cfg.IsConfigured));
         }
 
+        // Fill the Garage with the new tiles before selecting one. Selecting first left the Garage list
+        // holding the old tiles: it couldn't find the new one, so after a save (or an auto-tune Apply)
+        // the profile being edited was no longer highlighted and had to be clicked again.
+        RefreshGarage();
+
         if (target is not null)
             SelectedModel = Models.FirstOrDefault(m => m.ProfileName == target);
-
-        RefreshGarage();
     }
 
     // ---- Unsaved edits ----------------------------------------------------------
