@@ -23,9 +23,21 @@ public static class TestAppBuilder
 }
 
 /// <summary>
+/// Every test class with [AvaloniaFact] / [AvaloniaTheory] tests joins this collection. xUnit runs test
+/// classes in parallel, and two classes driving the headless dispatcher at once fail at random with
+/// PlatformNotSupportedException in Dispatcher.PushFrame; one collection runs them one after another.
+/// </summary>
+[CollectionDefinition(HeadlessUi.Collection, DisableParallelization = true)]
+public sealed class HeadlessUi
+{
+    public const string Collection = "headless-ui";
+}
+
+/// <summary>
 /// Renders the real windows headlessly. This proves the XAML (including the new Kilo cards) loads,
 /// binds, and draws; it is not a substitute for looking at the app on screen.
 /// </summary>
+[Collection(HeadlessUi.Collection)]
 public class UiSmokeTests(ITestOutputHelper output)
 {
     public static string ShotDir => Path.Combine(AppContext.BaseDirectory, "screenshots");
