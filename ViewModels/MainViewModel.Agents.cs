@@ -38,10 +38,10 @@ public sealed partial class MainViewModel
         set { if (SetProperty(ref _useKilo, value)) OnAgentSelectionChanged(); }
     }
 
-    /// <summary>At least one coding agent is picked in Setup.</summary>
+    /// <summary>At least one coding agent is picked in Setup. The main window's Agent tools panel shows only then.</summary>
     public bool HasAgentClients => UseOpenCode || UseClaudeCode || UseKilo;
 
-    /// <summary>No coding agent is picked: the main window says where to pick one.</summary>
+    /// <summary>No coding agent is picked: Setup says so, and the main window hides Agent tools.</summary>
     public bool HasNoAgentClients => !HasAgentClients;
 
     /// <summary>Setup shows the OpenCode / Claude Code row when either of them is picked.</summary>

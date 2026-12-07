@@ -307,13 +307,17 @@ public sealed partial class MainViewModel
     private string _garageSetupLabel = "Needs setup";
     public string GarageSetupLabel { get => _garageSetupLabel; private set => SetProperty(ref _garageSetupLabel, value); }
 
-    /// <summary>The Garage list's selection. Mirrors <see cref="SelectedModel"/>, ignoring the null a filter change sends.</summary>
+    /// <summary>
+    /// The Garage list's selection. Mirrors <see cref="SelectedModel"/>, ignoring the null a filter change sends
+    /// and any tile that is no longer in <see cref="Models"/> (the list can hand back an old tile while it is
+    /// being refilled after a save).
+    /// </summary>
     public ModelListItem? GarageSelection
     {
         get => SelectedModel;
         set
         {
-            if (value is not null && !ReferenceEquals(value, SelectedModel)) SelectedModel = value;
+            if (value is not null && !ReferenceEquals(value, SelectedModel) && Models.Contains(value)) SelectedModel = value;
         }
     }
 

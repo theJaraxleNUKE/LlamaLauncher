@@ -180,8 +180,9 @@ the selected model on this PC and shows up to three cards:
 
 Each card shows the context, cache type and placement, the memory it needs against
 what's free, an estimated speed relative to the whole model on the GPU, and **Why**
-(one line per setting). **Apply** puts the settings into the selected profile (Save
-or Load keeps them); **Save as new** adds a profile next to it instead.
+(one line per setting). **Apply** puts the settings into the selected profile and saves
+it (a running model picks them up on its next load); **Save as new** adds a profile next
+to it instead.
 
 How it decides:
 
@@ -397,6 +398,8 @@ that file as it is.
 ## OpenCode agent tools (MCP servers + LSP)
 
 The **Agent tools** list on the left of the main window sets OpenCode up for C#/.NET work.
+The panel only appears once OpenCode, Claude Code or Kilo is picked under **⚙ Setup →
+Coding agents**; with none picked the gauges take its place.
 Selections are written to `opencode.json` on **Load** (in the same confirmed write as
 the model switch; the confirmation lists exactly what will be enabled) or immediately with
 **Apply tools to opencode.json now**. *Skip all permission prompts* (YOLO-DANGEROUS) is in
