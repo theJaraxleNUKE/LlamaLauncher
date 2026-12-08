@@ -493,8 +493,11 @@ public sealed partial class MainViewModel
         }).ContinueWith(_ => Dispatch(() =>
         {
             _ggufLoading = false;
+            if (ApplyEmbeddedSamplingToNewModels()) SaveConfig();
             RefreshGarage();
             if (Editor is not null) Editor.LayerCount = LayerCountFor(Editor.FileName);
+            // The header may carry recommended sampling the list couldn't show before it was read.
+            if (!_isFindingRecommended && SamplingRecommendations.Count == 0) _recommendedKey = null;
             OnEditorChanged();
             AutoTuneNewModels();
         }), TaskScheduler.Default);
@@ -533,6 +536,8 @@ public sealed partial class MainViewModel
     private void OnEditorChanged()
     {
         UpdateAutoTuneForEditor();
+        UpdateRecommendedForEditor();
+        UpdateBenchmarkForEditor();
         OnPropertyChanged(nameof(GarageSelection));
         UpdateStartButton();
         OpenTuneSheetCommand?.RaiseCanExecuteChanged();

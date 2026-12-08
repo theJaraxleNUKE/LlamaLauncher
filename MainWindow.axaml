@@ -490,6 +490,8 @@
                                                 <TextBlock Classes="sub" Text="{Binding Detail}" TextWrapping="Wrap"/>
                                                 <TextBlock Classes="check" Classes.ok="{Binding CheckPassed}" Classes.bad="{Binding CheckFailed}"
                                                            Text="{Binding CheckText}" TextWrapping="Wrap" IsVisible="{Binding HasCheck}"/>
+                                                <TextBlock Classes="check" Classes.ok="{Binding MeasuredOk}" Classes.bad="{Binding MeasuredFailed}"
+                                                           Text="{Binding MeasuredText}" TextWrapping="Wrap" IsVisible="{Binding HasMeasured}"/>
                                                 <TextBlock Classes="sub" Text="{Binding ReasonsText}" TextWrapping="Wrap"
                                                            IsVisible="{Binding ShowReasons}" Margin="0,2,0,0"/>
                                                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,0,0">
@@ -504,6 +506,18 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+
+                            <!-- Benchmark: load each card for real and measure it -->
+                            <StackPanel Spacing="4" IsVisible="{Binding HasTuneRecommendations}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button Classes="small" Content="Benchmark" Command="{Binding BenchmarkCommand}"
+                                            ToolTip.Tip="Loads each card with llama-server, measures prompt and generation speed, and tries larger u-batch sizes. Takes a few minutes; needs the GPU free."/>
+                                    <Button Classes="small" Content="Stop" Command="{Binding CancelBenchmarkCommand}"
+                                            IsVisible="{Binding IsBenchmarking}"/>
+                                </StackPanel>
+                                <TextBlock Classes="sub" Text="{Binding BenchmarkStatus}" TextWrapping="Wrap"
+                                           IsVisible="{Binding HasBenchmarkStatus}"/>
+                            </StackPanel>
 
                             <StackPanel Spacing="2">
                                 <TextBlock Classes="sub" Text="Keep my own settings for:"/>
@@ -969,6 +983,7 @@
                                                    TextTrimming="CharacterEllipsis" MaxWidth="400"/>
                                     </StackPanel>
                                 </Expander.Header>
+                                <StackPanel>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -1007,6 +1022,50 @@
                                         <TextBox Text="{Binding Editor.PresencePenalty}"/>
                                     </StackPanel>
                                 </Grid>
+
+                                <!-- Recommended settings: GGUF metadata, generation_config.json, model card -->
+                                <Border Background="#18222F" BorderBrush="#2B3A52" BorderThickness="1" CornerRadius="8"
+                                        Padding="10,8" Margin="0,12,0,0">
+                                    <StackPanel Spacing="8">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Classes="small" VerticalAlignment="Top"
+                                                    Content="{Binding FindRecommendedButtonText}" Command="{Binding FindRecommendedCommand}"
+                                                    ToolTip.Tip="Reads the model's Hugging Face repos (generation_config.json and the model card). Only the repo names are sent."/>
+                                            <StackPanel Spacing="2" Margin="0,0,8,0">
+                                                <TextBlock Text="Recommended settings" FontWeight="SemiBold" FontSize="13"/>
+                                                <TextBlock Classes="sub" Text="{Binding RecommendedStatus}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </DockPanel>
+
+                                        <StackPanel Classes="fld">
+                                            <Grid><TextBlock Classes="lbl" Text="Hugging Face repo"/><TextBlock Classes="flag" HorizontalAlignment="Right" Text="optional"/></Grid>
+                                            <TextBox Text="{Binding Editor.HfRepo}" Watermark="Found from the model file (or paste owner/name or a URL)"/>
+                                        </StackPanel>
+
+                                        <ItemsControl ItemsSource="{Binding SamplingRecommendations}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="#2B5A58" BorderThickness="1" CornerRadius="7" Padding="9,7" Margin="0,0,0,6">
+                                                        <StackPanel Spacing="3">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" TextWrapping="Wrap"/>
+                                                            <TextBlock Text="{Binding ValuesText}" FontSize="12" TextWrapping="Wrap"/>
+                                                            <TextBlock Classes="sub" Text="{Binding NoteText}" TextWrapping="Wrap" IsVisible="{Binding HasNote}"/>
+                                                            <TextBlock Classes="sub" Text="{Binding Evidence}" TextWrapping="Wrap" FontFamily="{StaticResource MonoFont}"
+                                                                       MaxHeight="64" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Evidence}"/>
+                                                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,0,0">
+                                                                <Button Classes="small" Content="Apply" Command="{Binding ApplyCommand}"
+                                                                        ToolTip.Tip="Puts these values into the sampling fields above. Save to keep them."/>
+                                                                <Button Classes="small" Content="Open source" Command="{Binding OpenSourceCommand}"
+                                                                        IsVisible="{Binding HasUrl}"/>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                                </StackPanel>
                             </Expander>
 
                             <Expander>

@@ -105,6 +105,19 @@ public sealed class ModelConfig
     /// </summary>
     public string AutoTuneLocks { get; set; } = string.Empty;
 
+    // ---- Recommended settings (not passed to llama-server) -------------------
+    /// <summary>
+    /// The Hugging Face repo ("owner/name") to read recommended settings from, when the user named one. Empty =
+    /// the repos the .gguf header names, or a search by the model's name.
+    /// </summary>
+    public string HfRepo { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Where the sampling values came from ("this file's GGUF metadata", "Qwen/Qwen3-8B generation_config.json").
+    /// Empty when they are LlamaLauncher's defaults or the user's own.
+    /// </summary>
+    public string SamplingSource { get; set; } = string.Empty;
+
     /// <summary>All fields are value types or immutable strings, so a shallow clone is a full copy.</summary>
     public ModelConfig Clone() => (ModelConfig)MemberwiseClone();
 }

@@ -68,6 +68,8 @@ public sealed partial class MainViewModel : ObservableObject
         InitializeUpdateCommands();
         InitializeClusterCommands();
         InitializeAutoTune();
+        InitializeRecommended();
+        InitializeBenchmark();
         InitializeGpuCommands();
         InitializePushCommands();
         InitializeShareCommands();
@@ -687,7 +689,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Load saves first when the profile has unsaved or first-time settings.</summary>
     private bool CanLoad()
-        => !_starting && !_stopping && !_syncingAgents
+        => !_starting && !_stopping && !_syncingAgents && !_isBenchmarking
            && Editor is not null
            && _selectedModel is not null && _onDisk.Contains(_selectedModel.FileName);
 
@@ -1003,7 +1005,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async void LoadModel()
     {
-        if (_starting || _stopping || _syncingAgents || Editor is null || _selectedModel is null) return;
+        if (_starting || _stopping || _syncingAgents || _isBenchmarking || Editor is null || _selectedModel is null) return;
 
         var started = false;
         try
