@@ -296,7 +296,10 @@ public sealed class ModelConfigViewModel : ObservableObject
         => string.Join(", ", Enum.GetValues<TuneLocks>().Where(f => f != TuneLocks.None && (locks & f) == f));
 
     /// <summary>Copies the settings auto-tune manages from <paramref name="tuned"/>; everything else is left as it is.</summary>
-    public void ApplyTuned(ModelConfig tuned)
+    /// <param name="tuned">The tuned settings.</param>
+    /// <param name="includeBatch">Also take the batch and u-batch sizes: only when the benchmark measured them,
+    /// since auto-tune itself keeps the profile's own and the user may have changed them since.</param>
+    public void ApplyTuned(ModelConfig tuned, bool includeBatch = false)
     {
         ContextSize = tuned.ContextSize;
         CacheTypeK = tuned.CacheTypeK;
@@ -311,9 +314,11 @@ public sealed class ModelConfigViewModel : ObservableObject
         MainGpu = tuned.MainGpu;
         Threads = tuned.Threads;
         ThreadsBatch = tuned.ThreadsBatch;
-        // The benchmark may have found a faster u-batch (auto-tune itself keeps the profile's own).
-        BatchSize = tuned.BatchSize;
-        UBatchSize = tuned.UBatchSize;
+        if (includeBatch)
+        {
+            BatchSize = tuned.BatchSize;
+            UBatchSize = tuned.UBatchSize;
+        }
         SpeculativeEnabled = tuned.SpeculativeEnabled;
         SpecType = tuned.SpecType;
         NoMmap = tuned.NoMmap;

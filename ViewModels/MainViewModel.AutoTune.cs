@@ -224,7 +224,7 @@ public sealed partial class MainViewModel
         if (Editor is null || _selectedModel is null) return;
         var name = Editor.ProfileName;
         var running = _runningProfile is not null && string.Equals(_runningProfile, _selectedModel.ProfileName, StringComparison.Ordinal);
-        Editor.ApplyTuned(rec.EffectiveConfig);
+        Editor.ApplyTuned(rec.EffectiveConfig, includeBatch: rec.Measured is { Ok: true });
         Save();
         AppendLog($"Auto-tune: applied {rec.Candidate.Title} to \"{name}\" and saved it ({rec.Headline})." +
                   (running ? " Load it again to run with these settings." : string.Empty));
@@ -339,6 +339,8 @@ public sealed partial class MainViewModel
                 var cfg = pick.Config.Clone();
                 cfg.ProfileName = key;
                 cfg.IsConfigured = false;
+                // Sampling set from the file's metadata after this tune started is kept.
+                if (current.SamplingSource.Length > 0) CopySampling(current, cfg);
                 _config.Models[key] = cfg;
                 changed = true;
                 if (string.Equals(_editorKey, key, StringComparison.Ordinal) && Editor is not null) Editor.LoadFrom(cfg);

@@ -192,6 +192,17 @@ public sealed partial class MainViewModel
         return changed;
     }
 
+    private static void CopySampling(ModelConfig from, ModelConfig to)
+    {
+        to.SamplingEnabled = from.SamplingEnabled;
+        to.Temperature = from.Temperature;
+        to.TopP = from.TopP;
+        to.TopK = from.TopK;
+        to.MinP = from.MinP;
+        to.PresencePenalty = from.PresencePenalty;
+        to.SamplingSource = from.SamplingSource;
+    }
+
     /// <summary>
     /// Sets a new (not yet set up) profile's sampling from the values embedded in <paramref name="info"/>'s header.
     /// False when the profile is set up, already has a sampling source, or the file has no embedded values.

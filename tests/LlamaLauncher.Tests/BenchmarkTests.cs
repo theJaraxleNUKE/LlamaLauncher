@@ -246,8 +246,10 @@ public class BenchmarkTests
         rec.IsFastestMeasured = true;
         Assert.EndsWith("· fastest measured", rec.Title);
 
-        var vm = new ModelConfigViewModel(new ModelConfig { FileName = "Inkling-2-Mini-IQ4_NL.gguf", UBatchSize = 256 });
-        vm.ApplyTuned(rec.EffectiveConfig);
+        var vm = new ModelConfigViewModel(new ModelConfig { FileName = "Inkling-2-Mini-IQ4_NL.gguf", UBatchSize = 384 });
+        vm.ApplyTuned(candidate.Config);
+        Assert.Equal(384, vm.UBatchSize); // an unmeasured card keeps the profile's own u-batch
+        vm.ApplyTuned(rec.EffectiveConfig, includeBatch: true);
         Assert.Equal(512, vm.UBatchSize);
     }
 

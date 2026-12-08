@@ -323,6 +323,8 @@ public sealed partial class MainViewModel : ObservableObject
     public void Shutdown()
     {
         PersistSettings();
+        _benchCancel?.Cancel();
+        LlamaBench.StopAll(); // a benchmark's own clean-up may not run once the app is closing
         _launcher.Stop();
         Telemetry.Dispose();
         ShutdownPush();

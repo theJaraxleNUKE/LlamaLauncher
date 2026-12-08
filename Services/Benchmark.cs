@@ -254,6 +254,34 @@ public static class LlamaBench
 {
     private static readonly CultureInfo Ci = CultureInfo.InvariantCulture;
 
+    /// <summary>Benchmark servers that are running, so <see cref="StopAll"/> can end them when the app closes.</summary>
+    private static readonly HashSet<Process> Live = new();
+
+    /// <summary>
+    /// Ends every benchmark server still running, and waits briefly for each. Called when the app closes, when
+    /// the cancelled benchmark's own clean-up may not get to run.
+    /// </summary>
+    public static void StopAll()
+    {
+        Process[] running;
+        lock (Live) running = Live.ToArray();
+        foreach (var p in running)
+        {
+            try
+            {
+                if (!p.HasExited)
+                {
+                    p.Kill(entireProcessTree: true);
+                    p.WaitForExit(3000);
+                }
+            }
+            catch (Exception)
+            {
+                // Already gone or disposed.
+            }
+        }
+    }
+
     /// <summary>
     /// Options that would move the benchmark server off its private loopback port or change how it is reached.
     /// Each takes a value.
@@ -454,6 +482,7 @@ public static class LlamaBench
             {
                 return BenchMeasurement.Fail("llama-server could not be started: " + ex.Message);
             }
+            lock (Live) Live.Add(proc);
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
 
@@ -475,7 +504,9 @@ public static class LlamaBench
             loadSeconds = clock.Elapsed.TotalSeconds;
 
             // ---- Build the prompt ----
-            var target = PromptTarget(cfg.ContextSize, settings.PromptTokens, settings.GenerateTokens);
+            // Each of several slots gets its share of the context unless the cache is unified.
+            var slotContext = cfg.Parallel > 1 && !cfg.KvUnified && cfg.ContextSize > 0 ? cfg.ContextSize / cfg.Parallel : cfg.ContextSize;
+            var target = PromptTarget(slotContext, settings.PromptTokens, settings.GenerateTokens);
             var perBlock = await CountTokensAsync(http, Block(0), cancel).ConfigureAwait(false) ?? Block(0).Length / 3;
             var prompt = BuildPrompt(target, perBlock);
 
@@ -573,6 +604,10 @@ public static class LlamaBench
 
     private static async Task StopAsync(Process proc)
     {
+        lock (Live)
+        {
+            if (!Live.Remove(proc)) return; // never started, or StopAll already ended it
+        }
         try
         {
             if (!proc.HasExited)
