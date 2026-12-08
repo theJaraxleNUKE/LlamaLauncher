@@ -179,6 +179,25 @@ public static class AutoTuner
             : new AutoTuneResult(picks, null, hwText);
     }
 
+    /// <summary>
+    /// True when <paramref name="cfg"/> fits this machine's GPUs with auto-tune's safety margin, by the same
+    /// estimate the Garage shows. The benchmark uses it before trying a larger u-batch.
+    /// </summary>
+    public static bool Fits(ModelConfig cfg, GgufInfo info, long fileBytes, HardwareProfile hardware,
+                            double computeScale = 1, double extraReserveGb = 0)
+    {
+        if (hardware.Gpus.Count == 0) return true; // nothing to check against; llama-server will say
+        var scale = double.IsFinite(computeScale) && computeScale > 0 ? Math.Clamp(computeScale, 0.5, 3) : 1;
+        var plan = GpuPlanner.Plan(hardware.Gpus, cfg);
+        var estimate = VramEstimator.Estimate(cfg, info, fileBytes, plan.ActiveCount, scale);
+        var capacity = plan.CapacityGb(estimate.OverheadPerGpuGb);
+        return estimate.TotalGb <= capacity - MarginGb(capacity, extraReserveGb);
+    }
+
+    /// <summary>Memory a layout must leave unused: 6.5% of the free memory, at least 0.55 GB, plus any extra reserve.</summary>
+    internal static double MarginGb(double capacityGb, double extraReserveGb = 0)
+        => Math.Max(MarginMinGb, capacityGb * MarginShare) + Math.Max(0, extraReserveGb);
+
     /// <summary>True when two profiles would launch with the same memory-relevant settings.</summary>
     public static bool SameLayout(ModelConfig a, ModelConfig b)
         => a.ContextSize == b.ContextSize
@@ -453,7 +472,7 @@ public static class AutoTuner
         private double ComputeScale => double.IsFinite(_req.ComputeScale) && _req.ComputeScale > 0
             ? Math.Clamp(_req.ComputeScale, 0.5, 3) : 1;
 
-        private double Margin(double capacityGb) => Math.Max(MarginMinGb, capacityGb * MarginShare) + Math.Max(0, _req.ExtraReserveGb);
+        private double Margin(double capacityGb) => MarginGb(capacityGb, _req.ExtraReserveGb);
 
         private (string K, string V) CacheFor(int rank)
             => rank < 0 ? (_req.Base.CacheTypeK, _req.Base.CacheTypeV) : (CacheTypes[rank], CacheTypes[rank]);

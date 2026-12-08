@@ -86,6 +86,8 @@ public sealed class ModelConfigViewModel : ObservableObject
 
     private string _extraArgs = string.Empty;
     private string _tunedFor = string.Empty;
+    private string _hfRepo = string.Empty;
+    private string _samplingSource = string.Empty;
     private string _autoTuneLocks = string.Empty;
 
     // ---- Public properties (edits mark dirty) ------------------------------
@@ -184,12 +186,18 @@ public sealed class ModelConfigViewModel : ObservableObject
     public bool Jinja { get => _jinja; set => SetEdit(ref _jinja, value); }
     public bool Perf { get => _perf; set => SetEdit(ref _perf, value); }
 
-    public bool SamplingEnabled { get => _samplingEnabled; set => SetEdit(ref _samplingEnabled, value); }
-    public double Temperature { get => _temperature; set => SetEdit(ref _temperature, value); }
-    public double TopP { get => _topP; set => SetEdit(ref _topP, value); }
-    public int TopK { get => _topK; set => SetEdit(ref _topK, value); }
-    public double MinP { get => _minP; set => SetEdit(ref _minP, value); }
-    public double PresencePenalty { get => _presencePenalty; set => SetEdit(ref _presencePenalty, value); }
+    // A hand edit of a sampling value means it no longer comes from the recorded source.
+    public bool SamplingEnabled { get => _samplingEnabled; set { if (SetEdit(ref _samplingEnabled, value)) SamplingEdited(); } }
+    public double Temperature { get => _temperature; set { if (SetEdit(ref _temperature, value)) SamplingEdited(); } }
+    public double TopP { get => _topP; set { if (SetEdit(ref _topP, value)) SamplingEdited(); } }
+    public int TopK { get => _topK; set { if (SetEdit(ref _topK, value)) SamplingEdited(); } }
+    public double MinP { get => _minP; set { if (SetEdit(ref _minP, value)) SamplingEdited(); } }
+    public double PresencePenalty { get => _presencePenalty; set { if (SetEdit(ref _presencePenalty, value)) SamplingEdited(); } }
+
+    private void SamplingEdited()
+    {
+        if (!_applyingSampling && _samplingSource.Length > 0) SamplingSource = string.Empty;
+    }
 
     public string ExtraArgs { get => _extraArgs; set => SetEdit(ref _extraArgs, value); }
 
@@ -206,6 +214,39 @@ public sealed class ModelConfigViewModel : ObservableObject
     // ---- Auto-tune ----------------------------------------------------------
     /// <summary>The hardware auto-tune last tuned this profile for; empty when never tuned.</summary>
     public string TunedFor { get => _tunedFor; set => SetEdit(ref _tunedFor, value ?? string.Empty); }
+
+    /// <summary>The Hugging Face repo to read recommended settings from; empty = found from the .gguf header.</summary>
+    public string HfRepo { get => _hfRepo; set => SetEdit(ref _hfRepo, value ?? string.Empty); }
+
+    /// <summary>Where the sampling values came from; cleared when the user edits them by hand.</summary>
+    public string SamplingSource { get => _samplingSource; set => SetEdit(ref _samplingSource, value ?? string.Empty); }
+
+    /// <summary>
+    /// Puts recommended sampling values into the profile (unsaved, like any tune-sheet edit) and records where
+    /// they came from.
+    /// </summary>
+    public void ApplySampling(SamplingValues values, string source)
+    {
+        var cfg = new ModelConfig();
+        values.ApplyTo(cfg);
+        _applyingSampling = true;
+        try
+        {
+            SamplingEnabled = cfg.SamplingEnabled;
+            Temperature = cfg.Temperature;
+            TopP = cfg.TopP;
+            TopK = cfg.TopK;
+            MinP = cfg.MinP;
+            PresencePenalty = cfg.PresencePenalty;
+        }
+        finally
+        {
+            _applyingSampling = false;
+        }
+        SamplingSource = source;
+    }
+
+    private bool _applyingSampling;
 
     /// <summary>Settings auto-tune must keep, as <see cref="TuneLocks"/> names ("Context, Threads").</summary>
     public string AutoTuneLocks
@@ -255,7 +296,10 @@ public sealed class ModelConfigViewModel : ObservableObject
         => string.Join(", ", Enum.GetValues<TuneLocks>().Where(f => f != TuneLocks.None && (locks & f) == f));
 
     /// <summary>Copies the settings auto-tune manages from <paramref name="tuned"/>; everything else is left as it is.</summary>
-    public void ApplyTuned(ModelConfig tuned)
+    /// <param name="tuned">The tuned settings.</param>
+    /// <param name="includeBatch">Also take the batch and u-batch sizes: only when the benchmark measured them,
+    /// since auto-tune itself keeps the profile's own and the user may have changed them since.</param>
+    public void ApplyTuned(ModelConfig tuned, bool includeBatch = false)
     {
         ContextSize = tuned.ContextSize;
         CacheTypeK = tuned.CacheTypeK;
@@ -270,6 +314,11 @@ public sealed class ModelConfigViewModel : ObservableObject
         MainGpu = tuned.MainGpu;
         Threads = tuned.Threads;
         ThreadsBatch = tuned.ThreadsBatch;
+        if (includeBatch)
+        {
+            BatchSize = tuned.BatchSize;
+            UBatchSize = tuned.UBatchSize;
+        }
         SpeculativeEnabled = tuned.SpeculativeEnabled;
         SpecType = tuned.SpecType;
         NoMmap = tuned.NoMmap;
@@ -380,6 +429,7 @@ public sealed class ModelConfigViewModel : ObservableObject
     public string SpeculativeSummary => SpeculativeLabel;
     public string SamplingSummary => _samplingEnabled
         ? string.Create(CultureInfo.InvariantCulture, $"temp {_temperature}, top-p {_topP}, top-k {_topK}, min-p {_minP}")
+          + (_samplingSource.Length > 0 ? " · from " + _samplingSource : string.Empty)
         : "Off, the model's own defaults";
     public string PerformanceSummary => string.Create(CultureInfo.InvariantCulture,
         $"batch {Or(_batchSize)}, u-batch {Or(_uBatchSize)}, threads {Or(_threads)} / {Or(_threadsBatch)} / {Or(_threadsHttp)}{(_nCpuMoe > 0 ? $", {_nCpuMoe} MoE layers on CPU" : string.Empty)}");
@@ -522,6 +572,8 @@ public sealed class ModelConfigViewModel : ObservableObject
         ExtraArgs = c.ExtraArgs;
         TunedFor = c.TunedFor;
         AutoTuneLocks = c.AutoTuneLocks;
+        HfRepo = c.HfRepo;
+        SamplingSource = c.SamplingSource;
 
         IsDirty = false;
     }
@@ -569,7 +621,9 @@ public sealed class ModelConfigViewModel : ObservableObject
         PresencePenalty = PresencePenalty,
         ExtraArgs = ExtraArgs,
         TunedFor = TunedFor,
-        AutoTuneLocks = AutoTuneLocks
+        AutoTuneLocks = AutoTuneLocks,
+        HfRepo = HfRepo,
+        SamplingSource = SamplingSource
     };
 
     /// <summary>Set a field and, if it changed, flag the VM dirty.</summary>

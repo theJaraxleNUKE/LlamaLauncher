@@ -38,7 +38,7 @@ public sealed partial class MainViewModel
 
     private void InitializeAutoTune()
     {
-        AutoTuneCommand = new RelayCommand(_ => RunAutoTune(), _ => Editor is not null && !_isAutoTuning);
+        AutoTuneCommand = new RelayCommand(_ => RunAutoTune(), _ => Editor is not null && !_isAutoTuning && !_isBenchmarking);
         _memoryLog.Reported += OnMemoryReported;
     }
 
@@ -51,6 +51,7 @@ public sealed partial class MainViewModel
             if (!SetProperty(ref _isAutoTuning, value)) return;
             OnPropertyChanged(nameof(AutoTuneButtonText));
             AutoTuneCommand.RaiseCanExecuteChanged();
+            BenchmarkCommand?.RaiseCanExecuteChanged();
         }
     }
 
@@ -140,6 +141,7 @@ public sealed partial class MainViewModel
     private void ShowRecommendations(AutoTuneResult result, string? key, double computeScale)
     {
         ClearRecommendations();
+        BenchmarkStatus = string.Empty; // new cards haven't been measured
         _tunedProfileKey = key;
         if (result.Problem is not null)
         {
@@ -222,7 +224,7 @@ public sealed partial class MainViewModel
         if (Editor is null || _selectedModel is null) return;
         var name = Editor.ProfileName;
         var running = _runningProfile is not null && string.Equals(_runningProfile, _selectedModel.ProfileName, StringComparison.Ordinal);
-        Editor.ApplyTuned(rec.Candidate.Config);
+        Editor.ApplyTuned(rec.EffectiveConfig, includeBatch: rec.Measured is { Ok: true });
         Save();
         AppendLog($"Auto-tune: applied {rec.Candidate.Title} to \"{name}\" and saved it ({rec.Headline})." +
                   (running ? " Load it again to run with these settings." : string.Empty));
@@ -230,7 +232,7 @@ public sealed partial class MainViewModel
 
     private void SaveRecommendationAsNew(TuneRecommendation rec)
     {
-        var cfg = rec.Candidate.Config.Clone();
+        var cfg = rec.EffectiveConfig.Clone();
         var stem = Path.GetFileNameWithoutExtension(cfg.FileName);
         var goal = rec.Candidate.Goal switch
         {
@@ -337,6 +339,8 @@ public sealed partial class MainViewModel
                 var cfg = pick.Config.Clone();
                 cfg.ProfileName = key;
                 cfg.IsConfigured = false;
+                // Sampling set from the file's metadata after this tune started is kept.
+                if (current.SamplingSource.Length > 0) CopySampling(current, cfg);
                 _config.Models[key] = cfg;
                 changed = true;
                 if (string.Equals(_editorKey, key, StringComparison.Ordinal) && Editor is not null) Editor.LoadFrom(cfg);

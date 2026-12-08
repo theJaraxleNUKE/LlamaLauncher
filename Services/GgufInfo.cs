@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -28,6 +29,9 @@ namespace LlamaLauncher.Services;
 /// <param name="MaxLayerKvElements">K+V elements one token takes in the largest full-context attention layer (one pass).
 /// The compute buffer holds a copy of one layer's cache while attention runs, so it grows with this times the context.</param>
 /// <param name="HeadCount">Attention (query) heads per layer; sizes the attention matrix when flash attention is off.</param>
+/// <param name="General">The header's <c>general.*</c> strings and numbers (name, repo URLs, base models, the author's
+/// recommended <c>general.sampling.*</c> values), as invariant-culture text; null when the file wasn't read by
+/// <see cref="GgufInfoReader"/>.</param>
 /// <remarks>
 /// For looped models (layers <c>loop.start</c> to <c>loop.end</c> run <c>loop.count</c> times per
 /// token, as in Inkling 2), each extra pass has its own KV cache slots, so those layers are
@@ -50,7 +54,8 @@ public sealed record GgufInfo(
     int MtpLayers = 0,
     int ExpertUsedCount = 0,
     long MaxLayerKvElements = 0,
-    int HeadCount = 0)
+    int HeadCount = 0,
+    IReadOnlyDictionary<string, string>? General = null)
 {
     public bool IsMoe => ExpertCount > 1;
 
@@ -128,6 +133,7 @@ public static class GgufInfoReader
 
             var scalars = new Dictionary<string, long>(StringComparer.Ordinal);
             var arrays = new Dictionary<string, long[]>(StringComparer.Ordinal);
+            var general = new Dictionary<string, string>(StringComparer.Ordinal);
             var architecture = string.Empty;
             long alignment = 32;            // GGUF default when general.alignment is absent
 
@@ -139,6 +145,17 @@ public static class GgufInfoReader
                 if (key == "general.architecture" && type == 8)
                 {
                     architecture = ReadString(br);
+                    continue;
+                }
+
+                if (IsGeneral(key) && type is 6 or 8 or 12)
+                {
+                    general[key] = type switch
+                    {
+                        6 => br.ReadSingle().ToString("R", CultureInfo.InvariantCulture),
+                        12 => br.ReadDouble().ToString("R", CultureInfo.InvariantCulture),
+                        _ => ReadString(br, MaxGeneralStringBytes)
+                    };
                     continue;
                 }
 
@@ -164,6 +181,7 @@ public static class GgufInfoReader
                     var value = ReadInteger(br, type);
                     if (key == "general.alignment" && value > 0) alignment = value;
                     else if (IsInteresting(key)) scalars[key] = value;
+                    else if (IsGeneral(key)) general[key] = value.ToString(CultureInfo.InvariantCulture);
                     continue;
                 }
 
@@ -173,6 +191,7 @@ public static class GgufInfoReader
             if (string.IsNullOrEmpty(architecture)) return null;
             var info = Build(architecture, scalars, arrays);
             if (info is null) return null;
+            info = info with { General = general };
 
             // The tensor table follows the metadata. It is optional for the estimate: a file
             // whose table can't be read still gets the header-based figures.
@@ -338,6 +357,14 @@ public static class GgufInfoReader
             or "loop.start" or "loop.end" or "loop.count" or "nextn_predict_layers" or "expert_used_count";
     }
 
+    /// <summary>Longest <c>general.*</c> string kept; longer ones (a licence text, a description) are cut.</summary>
+    private const int MaxGeneralStringBytes = 2048;
+
+    /// <summary><c>general.*</c> keys kept for <see cref="GgufInfo.General"/>; the alignment and architecture are handled apart.</summary>
+    private static bool IsGeneral(string key)
+        => key.StartsWith("general.", StringComparison.Ordinal)
+           && key is not "general.alignment" and not "general.architecture";
+
     private static bool IsInteger(uint type) => type is 0 or 1 or 2 or 3 or 4 or 5 or 7 or 10 or 11;
 
     private static long ReadInteger(BinaryReader br, uint type) => type switch
@@ -358,6 +385,16 @@ public static class GgufInfoReader
     {
         var len = br.ReadUInt64();
         var bytes = br.ReadBytes(checked((int)len));
+        return Encoding.UTF8.GetString(bytes);
+    }
+
+    /// <summary>Reads a string but keeps at most <paramref name="maxBytes"/> of it (the rest is skipped).</summary>
+    private static string ReadString(BinaryReader br, int maxBytes)
+    {
+        var len = br.ReadUInt64();
+        var keep = (int)Math.Min(len, (ulong)maxBytes);
+        var bytes = br.ReadBytes(keep);
+        if (len > (ulong)keep) br.BaseStream.Seek(checked((long)(len - (ulong)keep)), SeekOrigin.Current);
         return Encoding.UTF8.GetString(bytes);
     }
 

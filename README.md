@@ -225,6 +225,56 @@ set up yet* until you save or load them. A profile remembers the cards it was tu
 for, and Quick tune offers to tune again when it's opened on a machine with different
 cards.
 
+#### Benchmark
+
+Auto-tune's speed figures are estimates. **Benchmark** (under the cards) measures them:
+it loads each card with `llama-server` for real, on a private local port, with exactly
+the arguments a normal load uses, sends a short warm-up and then a ~4K-token prompt
+that generates 128 tokens, and reads llama-server's own timings. Each card then shows
+the measured generation and prompt speed (and the share of drafts accepted with
+speculative decoding), and the fastest one is marked.
+
+It also tries larger **u-batch** sizes (`-ub`) on each card, one step at a time, while
+the estimate says they fit and they keep paying off (5% faster prompts without slower
+generation). A larger u-batch mostly speeds up prompt reading at the cost of a bigger
+compute buffer; on the RTX 5070 Inkling profile, 512 read prompts 67% faster than 256.
+If a card's own u-batch doesn't load, the next smaller one is tried. **Apply** and
+**Save as new** use the u-batch that measured best.
+
+A benchmark takes a few minutes (one load per u-batch tried) and needs the GPU memory,
+so stop the running model first; Load waits until it finishes or you press **Stop**.
+On Windows, a card that only fits by spilling into shared memory measures slowly
+rather than failing; set *CUDA – Sysmem Fallback Policy* to *Prefer No Sysmem Fallback*
+for `llama-server.exe` to make it fail instead.
+
+### Recommended sampling settings
+
+The tune sheet's **Sampling** section shows the settings the model's authors recommend:
+
+1. **This file's GGUF metadata.** Recent conversions store the authors' values in the
+   `.gguf` itself (`general.sampling.temp`, `top_p`, `top_k`, `min_p`). They're shown as
+   soon as the file's header has been read, with no network.
+2. **Find on Hugging Face** reads the repos the `.gguf` header names (its source and base
+   models), or, when it names none, the most downloaded GGUF repo matching the model's
+   name (say which one in **Hugging Face repo** if that guess is wrong). From each it reads
+   `generation_config.json`, the defaults the authors ship, and the model card, where
+   settings are often given per mode ("For thinking mode use Temperature=0.6, TopP=0.95…",
+   bullet lists, or tables). A GGUF repo without a `generation_config.json` leads on to
+   its base model. Only repo names are sent; gated repos (Llama, Gemma) can't be read
+   without signing in, and the app says so.
+
+Each set is labelled *Thinking*, *Non-thinking*, *Coding* or *General* and shows where it
+came from, with the line it was read from for model-card text. **Apply** puts it into
+the sampling fields (save to keep it). Samplers a source doesn't mention are turned off
+(top-k 0, min-p 0, no presence penalty) rather than left at llama.cpp's defaults, and a
+recommended repeat penalty is pointed out for Extra arguments. The section header shows
+where the current values came from until you edit them by hand.
+
+New models found in the models folder start from the values in their GGUF metadata,
+when it has them, instead of LlamaLauncher's fixed defaults (temp 1.0, top-p 0.95,
+top-k 20). That matters because LlamaLauncher always sends its sampling flags, and
+flags override what's embedded in the file.
+
 ### Live gauges
 
 While the server runs, the cluster shows what it is doing right now:
