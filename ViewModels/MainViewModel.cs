@@ -282,11 +282,7 @@ public sealed partial class MainViewModel : ObservableObject
         CheckUpdatesOnStartup = _config.CheckForUpdatesOnStartup;
         LoadClusterSettings();
 
-        var enabledIds = new HashSet<string>(
-            _config.EnabledMcpServers ?? McpCatalog.DefaultEnabledIds(), StringComparer.OrdinalIgnoreCase);
-        ClearMcpOptions();
-        foreach (var def in McpCatalog.All)
-            AddMcpOption(new McpOption(def, enabledIds.Contains(def.Id)));
+        LoadMcpOptions(_config.EnabledMcpServers ?? McpCatalog.DefaultEnabledIds());
 
         ScanAndMerge();
         // Start with a profile selected so the cluster and Quick tune have something to show.

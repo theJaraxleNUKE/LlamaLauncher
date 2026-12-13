@@ -15,16 +15,17 @@ namespace LlamaLauncher.Tests;
 /// </summary>
 public class McpContextWarningTests
 {
-    private static MainViewModel Vm(TempDir t, int contextSize = 131072, string? enabledMcp = null)
+    /// <summary>
+    /// A view model with only the Agent tools rows built. Deliberately no Initialize(): that starts
+    /// telemetry timers and background work on Avalonia's dispatcher, which broke the headless UI
+    /// tests running alongside (PlatformNotSupportedException in Dispatcher.PushFrame on CI).
+    /// Tests that use this run on the headless UI thread ([AvaloniaFact]) for the same reason.
+    /// </summary>
+    private static MainViewModel Vm(TempDir t, params string[] enabledMcp)
     {
-        var enabled = enabledMcp is null ? "" : $""", "EnabledMcpServers": ["{enabledMcp}"] """;
-        t.Write("models/m.gguf", "");     // profiles whose file is missing are hidden
-        var folder = System.Text.Json.JsonSerializer.Serialize(t.File("models"));
-        var path = t.Write("llama-models.json",
-            "{ \"ModelsFolder\": " + folder + ", \"CheckForUpdatesOnStartup\": false" + enabled + ", \"Models\": { \"p\": { \"ProfileName\": \"p\", " +
-            "\"FileName\": \"m.gguf\", \"IsConfigured\": true, \"ContextSize\": " + contextSize + " } } }");
+        var path = t.Write("llama-models.json", "{ \"CheckForUpdatesOnStartup\": false }");
         var vm = new MainViewModel(new ConfigService(path));
-        vm.Initialize();      // builds the Agent tools rows and selects the profile, as the window does
+        vm.LoadMcpOptions(enabledMcp);
         return vm;
     }
 
@@ -43,7 +44,7 @@ public class McpContextWarningTests
         Assert.Equal(["rea"], McpCatalog.All.Where(d => d.ContextWarning is not null).Select(d => d.Id));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TurningReaOn_AsksFirst_AndCancelLeavesItOff()
     {
         using var t = new TempDir();
@@ -63,12 +64,12 @@ public class McpContextWarningTests
         Assert.Equal("Turn on anyway", ask.Ok);
 
         answered.SetResult(false);
-        await Task.Yield();
+        await vm.PendingMcpConfirmation!;
         Assert.False(Rea(vm).IsEnabled);
         Assert.Single(asks);      // unticking again does not ask
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ConfirmingKeepsReaOn()
     {
         using var t = new TempDir();
@@ -76,11 +77,11 @@ public class McpContextWarningTests
         vm.ConfirmAction = (_, _, _) => Task.FromResult(true);
 
         Rea(vm).IsEnabled = true;
-        await vm.ConfirmContextHeavyMcpAsync(Rea(vm));
+        await vm.PendingMcpConfirmation!;
         Assert.True(Rea(vm).IsEnabled);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AFailedDialog_LeavesReaOff()
     {
         using var t = new TempDir();
@@ -88,11 +89,11 @@ public class McpContextWarningTests
         vm.ConfirmAction = (_, _, _) => throw new InvalidOperationException("no window");
 
         Rea(vm).IsEnabled = true;
-        await Task.Yield();
+        await vm.PendingMcpConfirmation!;
         Assert.False(Rea(vm).IsEnabled);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void OtherServers_DoNotAsk()
     {
         using var t = new TempDir();
@@ -107,42 +108,48 @@ public class McpContextWarningTests
         Assert.All(vm.McpServers.Where(o => o.Id != "rea"), o => Assert.True(o.IsEnabled));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void SavedAsOn_LoadsWithoutAsking()
     {
         using var t = new TempDir();
+        var vm = Vm(t);
         var asked = false;
-        var vm = Vm(t, enabledMcp: "rea");
         vm.ConfirmAction = (_, _, _) => { asked = true; return Task.FromResult(false); };
+
+        vm.LoadMcpOptions(["roslyn", "rea"]);     // as when a saved config with REA on is loaded
 
         Assert.True(Rea(vm).IsEnabled);
         Assert.False(asked);
+        Assert.Null(vm.PendingMcpConfirmation);
     }
+
+    private static readonly LlamaLauncher.Models.McpServerDefinition ReaDef = McpCatalog.All.Single(d => d.Id == "rea");
 
     [Fact]
     public void SmallProfile_IsNamedInTheWarning()
     {
-        using var t = new TempDir();
-        var vm = Vm(t, contextSize: 32768);
-        Assert.NotNull(vm.Editor);
-
-        var message = vm.BuildContextWarning(Rea(vm))!;
-        Assert.Contains("32K context window", message);
+        var message = MainViewModel.ContextWarningText(ReaDef, "Inkling", 32768)!;
+        Assert.Contains("Inkling, has a 32K context window", message);
         Assert.Contains("128K or more", message);
     }
 
     [Fact]
     public void LargeProfile_GetsTheGeneralWarningOnly()
     {
-        using var t = new TempDir();
-        var vm = Vm(t, contextSize: 262144);
-
-        var message = vm.BuildContextWarning(Rea(vm))!;
+        var message = MainViewModel.ContextWarningText(ReaDef, "Inkling", 262144)!;
         Assert.DoesNotContain("is small", message);
         Assert.Contains("has 256K", message);
     }
 
     [Fact]
+    public void NoProfileSelected_GetsTheWarningAlone()
+        => Assert.Equal(ReaDef.ContextWarning, MainViewModel.ContextWarningText(ReaDef, null, 0));
+
+    [Fact]
+    public void ServersWithoutAWarning_HaveNoText()
+        => Assert.Null(MainViewModel.ContextWarningText(McpCatalog.All.Single(d => d.Id == "roslyn"), "p", 4096));
+
+    [AvaloniaFact]
     public void Tooltip_IncludesTheWarning()
     {
         using var t = new TempDir();
