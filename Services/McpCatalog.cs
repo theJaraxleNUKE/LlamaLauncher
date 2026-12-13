@@ -126,6 +126,28 @@ public static class McpCatalog
             Transport = McpTransport.Local,
             Command = ["npx", "-y", "@modelcontextprotocol/server-memory"],
             Signature = "server-memory"
+        },
+        new McpServerDefinition
+        {
+            Id = "rea",
+            DisplayName = "REA (reverse engineer anything)",
+            Description = "Lets the agent inspect native binaries, .NET assemblies, Electron/JavaScript apps, APKs and running " +
+                          "app behavior, then explain how a feature works with evidence.",
+            Requirement = "Node.js 22.23+ (npx); the first run downloads the rea-agents package. Native-binary analysis also " +
+                          "needs Ghidra, IDA or Hopper installed where the agent runs. Run \"npx -y rea-agents doctor\" to check.",
+            Transport = McpTransport.Local,
+            // The package's own mcp.json registers it the same way: npx -y rea-agents@<version> mcp.
+            Command = ["npx", "-y", "rea-agents@latest", "mcp"],
+            // Analysis calls (decompiling, tracing) run far longer than OpenCode's 5 s default.
+            TimeoutMs = 120000,
+            Signature = "rea-agents",
+            // Package name used by REA's early releases.
+            AlternateSignatures = ["@morluto/rea"],
+            ContextWarning = "REA uses a lot of the context window. Its many tool definitions are sent with every request, " +
+                             "and decompiled code and traces come back as long tool results. Reserve it for profiles and " +
+                             "models with large context windows, and turn it off when you are not reverse engineering " +
+                             "something, so other work keeps that room.",
+            MinimumContextTokens = 131072
         }
     ];
 

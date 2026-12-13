@@ -20,13 +20,19 @@ public sealed class McpOption : ObservableObject
 
     public string DisplayName => Definition.DisplayName;
 
-    /// <summary>Hover text: what it does, what it needs, and how it connects.</summary>
+    /// <summary>True for servers that take a large share of the context window (warning mark, confirm on enable).</summary>
+    public bool HasContextWarning => !string.IsNullOrWhiteSpace(Definition.ContextWarning);
+
+    /// <summary>Hover text: what it does, what it needs, how it connects, and any context-window warning.</summary>
     public string Tooltip =>
         Definition.Description + System.Environment.NewLine + System.Environment.NewLine +
         "Requires: " + Definition.Requirement + System.Environment.NewLine +
         (Definition.Transport == McpTransport.Remote
             ? "Remote: " + Definition.Url
-            : "Command: " + string.Join(' ', Definition.Command));
+            : "Command: " + string.Join(' ', Definition.Command)) +
+        (HasContextWarning
+            ? System.Environment.NewLine + System.Environment.NewLine + "Warning: " + Definition.ContextWarning
+            : string.Empty);
 
     public bool IsEnabled
     {

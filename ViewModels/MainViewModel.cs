@@ -284,9 +284,9 @@ public sealed partial class MainViewModel : ObservableObject
 
         var enabledIds = new HashSet<string>(
             _config.EnabledMcpServers ?? McpCatalog.DefaultEnabledIds(), StringComparer.OrdinalIgnoreCase);
-        McpServers.Clear();
+        ClearMcpOptions();
         foreach (var def in McpCatalog.All)
-            McpServers.Add(new McpOption(def, enabledIds.Contains(def.Id)));
+            AddMcpOption(new McpOption(def, enabledIds.Contains(def.Id)));
 
         ScanAndMerge();
         // Start with a profile selected so the cluster and Quick tune have something to show.

@@ -459,9 +459,12 @@ the model switch; the confirmation lists exactly what will be enabled) or immedi
   *Enable LSP* writes `"lsp": {}`, which turns the built-in servers on, including C#
   (needs a .NET SDK where OpenCode runs). The model then sees compiler diagnostics after
   each edit. A `csharp` `disabled` override is cleared; other overrides are kept.
-- **MCP servers.** Ten curated servers: Roslyn, Microsoft Learn, Context7, NuGet, Grep
-  GitHub, GitHub, Sequential thinking, Playwright, Azure, and Memory. Hover one for what it
-  needs. Checked servers are added or enabled; unchecked ones are disabled, never deleted.
+- **MCP servers.** Eleven curated servers: Roslyn, Microsoft Learn, Context7, NuGet, Grep
+  GitHub, GitHub, Sequential thinking, Playwright, Azure, Memory, and REA (reverse engineer
+  anything). Hover one for what it needs. REA carries an amber **BIG CTX** mark: its many
+  tools and long decompiler output take a large share of the context window, so turning it
+  on asks you to confirm (and names the selected profile's context size when it is under
+  128K). Keep it for large-context profiles and models. Checked servers are added or enabled; unchecked ones are disabled, never deleted.
   An entry you already configured, even under another key, is recognized by its command or
   URL and only has its enabled flag changed, so your own settings (paths, timeouts) survive.
   Both the flat `mcp.<name>` layout and the newer `mcp.servers.<name>` layout are handled,

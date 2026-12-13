@@ -371,6 +371,13 @@
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Foreground" Value="{DynamicResource SoftTextBrush}"/>
         </Style>
+        <!-- Amber variant: a caution mark, e.g. Agent tools servers that use a lot of context. -->
+        <Style Selector="Border.chip.warn">
+            <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}"/>
+        </Style>
+        <Style Selector="Border.chip.warn TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource WarnBrush}"/>
+        </Style>
 
         <!-- Status dots. -->
         <Style Selector="Ellipse.dot">
