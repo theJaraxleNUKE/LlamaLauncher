@@ -278,6 +278,12 @@
                                     <Border Classes="toolrow">
                                         <DockPanel>
                                             <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding IsEnabled, Mode=TwoWay}"/>
+                                            <!-- Context-heavy servers (REA): amber mark; turning one on asks to confirm. -->
+                                            <Border DockPanel.Dock="Right" Classes="chip warn" Margin="6,0,4,0" VerticalAlignment="Center"
+                                                    IsVisible="{Binding HasContextWarning}"
+                                                    ToolTip.Tip="Uses a lot of the context window. Best with large-context profiles.">
+                                                <TextBlock Text="BIG CTX"/>
+                                            </Border>
                                             <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" FontSize="13.5"
                                                        TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Tooltip}"/>
                                         </DockPanel>

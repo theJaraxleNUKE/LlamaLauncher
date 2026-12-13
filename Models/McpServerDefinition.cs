@@ -61,4 +61,16 @@ public sealed record McpServerDefinition
 
     /// <summary>Checked on a fresh install. Kept small: every server adds tool definitions to the prompt.</summary>
     public bool RecommendedDefault { get; init; }
+
+    /// <summary>
+    /// Set for servers whose tool definitions and results take a large share of the context window.
+    /// Turning one on asks the user to confirm with this text, and the row shows a warning mark.
+    /// </summary>
+    public string? ContextWarning { get; init; }
+
+    /// <summary>
+    /// Below this context size (tokens) the warning also says the selected profile is too small.
+    /// Only used when <see cref="ContextWarning"/> is set.
+    /// </summary>
+    public int MinimumContextTokens { get; init; }
 }
