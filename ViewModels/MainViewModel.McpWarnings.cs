@@ -1,44 +1,55 @@
 using System.ComponentModel;
+using LlamaLauncher.Models;
 using LlamaLauncher.Services;
 
 namespace LlamaLauncher.ViewModels;
 
 /// <summary>
-/// Agent tools: servers marked with <see cref="Models.McpServerDefinition.ContextWarning"/> (REA) ask
+/// Agent tools: servers marked with <see cref="McpServerDefinition.ContextWarning"/> (REA) ask
 /// for confirmation when the user turns them on, because they take a large share of the context window.
 /// </summary>
 public sealed partial class MainViewModel
 {
-    /// <summary>Adds an Agent tools row and watches it for a user turning on a context-heavy server.</summary>
-    private void AddMcpOption(McpOption option)
-    {
-        if (option.HasContextWarning)
-            option.PropertyChanged += OnMcpOptionChanged;
-        McpServers.Add(option);
-    }
+    /// <summary>
+    /// The confirmation shown for the most recent turn-on of a context-heavy server, or null.
+    /// Tests await it; the app does not need to.
+    /// </summary>
+    internal Task? PendingMcpConfirmation { get; private set; }
 
-    /// <summary>Removes every Agent tools row and its watcher.</summary>
-    private void ClearMcpOptions()
+    /// <summary>
+    /// Rebuilds the Agent tools rows from the catalog, ticking <paramref name="enabledIds"/>.
+    /// Loading never asks for confirmation: only a later turn-on by the user does.
+    /// </summary>
+    internal void LoadMcpOptions(IEnumerable<string> enabledIds)
     {
+        var enabled = new HashSet<string>(enabledIds, StringComparer.OrdinalIgnoreCase);
         foreach (var option in McpServers)
             option.PropertyChanged -= OnMcpOptionChanged;
         McpServers.Clear();
+
+        foreach (var def in McpCatalog.All)
+        {
+            var option = new McpOption(def, enabled.Contains(def.Id));
+            if (option.HasContextWarning)
+                option.PropertyChanged += OnMcpOptionChanged;
+            McpServers.Add(option);
+        }
     }
 
     private void OnMcpOptionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(McpOption.IsEnabled) || sender is not McpOption { IsEnabled: true } option)
             return;
-        _ = ConfirmContextHeavyMcpAsync(option);
+        PendingMcpConfirmation = ConfirmContextHeavyMcpAsync(option);
     }
 
     /// <summary>
     /// Warns that <paramref name="option"/> uses a lot of context and unticks it again unless the user
-    /// confirms. Without a dialog (tests, no view) it stays on and the warning goes to the log.
+    /// confirms. Without a dialog (no view) it stays on and the warning goes to the log.
     /// </summary>
-    internal async Task ConfirmContextHeavyMcpAsync(McpOption option)
+    private async Task ConfirmContextHeavyMcpAsync(McpOption option)
     {
-        var message = BuildContextWarning(option);
+        var message = ContextWarningText(option.Definition, Editor?.ProfileName, Editor?.ContextSize ?? 0);
         if (message is null)
             return;
 
@@ -70,28 +81,24 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>
-    /// The warning text for <paramref name="option"/>, with a line about the selected profile's context
-    /// size when it is below the server's minimum. Null for servers without a warning.
+    /// The warning text for <paramref name="def"/>. When a profile is selected it adds a line about its
+    /// context size, saying it is small when below the server's minimum. Null for servers without a warning.
     /// </summary>
-    internal string? BuildContextWarning(McpOption option)
+    internal static string? ContextWarningText(McpServerDefinition def, string? profileName, int contextSize)
     {
-        var def = option.Definition;
         if (string.IsNullOrWhiteSpace(def.ContextWarning))
             return null;
 
         var text = def.ContextWarning;
-        if (Editor is { } editor && def.MinimumContextTokens > 0)
-        {
-            var size = editor.ContextSize;
-            var minimum = ModelNaming.ContextLabel(def.MinimumContextTokens);
-            text += Environment.NewLine + Environment.NewLine +
-                    (size > 0 && size < def.MinimumContextTokens
-                        ? $"The selected profile, {editor.ProfileName}, has a {ModelNaming.ContextLabel(size)} context window. " +
-                          $"That is small for {def.DisplayName}: use a profile with {minimum} or more."
-                        : $"Suggested: a profile with {minimum} or more context (the selected profile, " +
-                          $"{editor.ProfileName}, has {ModelNaming.ContextLabel(size)}).");
-        }
+        if (profileName is null || def.MinimumContextTokens <= 0)
+            return text;
 
-        return text;
+        var minimum = ModelNaming.ContextLabel(def.MinimumContextTokens);
+        return text + Environment.NewLine + Environment.NewLine +
+               (contextSize > 0 && contextSize < def.MinimumContextTokens
+                   ? $"The selected profile, {profileName}, has a {ModelNaming.ContextLabel(contextSize)} context window. " +
+                     $"That is small for {def.DisplayName}: use a profile with {minimum} or more."
+                   : $"Suggested: a profile with {minimum} or more context (the selected profile, " +
+                     $"{profileName}, has {ModelNaming.ContextLabel(contextSize)}).");
     }
 }
