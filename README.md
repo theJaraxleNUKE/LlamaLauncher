@@ -1,3 +1,8 @@
+<p align="center">
+  <img src="docs/images/llamalauncher-launch.svg" width="320"
+       alt="LlamaLauncher logo: the llama halfway along its launch arc, trailing dots back to the launch pad">
+</p>
+
 # Llama Launcher
 
 An **Avalonia (.NET 8)** desktop app for managing per-model `llama-server` launch
