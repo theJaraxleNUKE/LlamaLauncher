@@ -226,6 +226,7 @@ public sealed partial class MainViewModel
         }
         OnPropertyChanged(nameof(IsSelectedRunning));
         StartStopCommand.RaiseCanExecuteChanged();
+        RefreshWebUi();
     }
 
     private void OnTelemetryPropertyChanged(object? sender, PropertyChangedEventArgs e)

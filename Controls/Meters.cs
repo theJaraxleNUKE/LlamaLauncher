@@ -144,23 +144,43 @@ public sealed class Sparkline : Control
 
     private static readonly IBrush DimBrush = new SolidColorBrush(Color.Parse("#8C9BB4"));
 
+    /// <summary>Height of the strip under the trace that holds the "best" label.</summary>
+    internal const double LabelBand = 12;
+
+    /// <summary>
+    /// Y of a value in the trace area: the top <c>h - LabelBand</c> pixels, 1 px in from each edge so the
+    /// stroke isn't clipped. The trace never enters the label strip, so it can't draw over the "best" figure.
+    /// </summary>
+    internal static double TraceY(double value, double maximum, double height)
+    {
+        var max = maximum > 0 ? maximum : 1;
+        var bottom = Math.Max(1, height - LabelBand - 1);
+        return 1 + (bottom - 1) * (1 - Math.Clamp(value / max, 0, 1));
+    }
+
     public override void Render(DrawingContext context)
     {
         var w = Bounds.Width;
         var h = Bounds.Height;
-        const double top = 12; // room for the "best" label
-        var max = Maximum > 0 ? Maximum : 1;
-        double Y(double v) => top + (h - top - 2) * (1 - Math.Clamp(v / max, 0, 1));
+        double Y(double v) => TraceY(v, Maximum, h);
 
         if (!double.IsNaN(Best) && Best > 0)
         {
+            var dash = new Pen(DimBrush, 1, new DashStyle(new double[] { 2, 3 }, 0));
+
+            // The best speed as a dashed level across the trace area...
+            var y = Y(Best);
+            context.DrawLine(dash, new Point(0, y), new Point(w, y));
+
+            // ...and its figure in the strip below, right-aligned, with a dashed key so it reads as that line's label.
             var label = new FormattedText("best " + Best.ToString("0.0", CultureInfo.InvariantCulture),
                 CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 new Typeface(GetValue(TextElement.FontFamilyProperty)), 9.5, DimBrush);
-            var y = Y(Best);
-            var dash = new Pen(DimBrush, 1, new DashStyle(new double[] { 2, 3 }, 0));
-            context.DrawLine(dash, new Point(0, y), new Point(Math.Max(0, w - label.Width - 6), y));
-            context.DrawText(label, new Point(w - label.Width, Math.Max(0, y - label.Height / 2)));
+            var labelTop = Math.Max(0, h - label.Height);
+            var keyY = labelTop + label.Height / 2;
+            var keyRight = w - label.Width - 4;
+            context.DrawLine(dash, new Point(Math.Max(0, keyRight - 12), keyY), new Point(Math.Max(0, keyRight), keyY));
+            context.DrawText(label, new Point(w - label.Width, labelTop));
         }
 
         var values = Values;

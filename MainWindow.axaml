@@ -42,6 +42,14 @@
             <Setter Property="Foreground" Value="{DynamicResource WarnBrush}"/>
         </Style>
 
+        <!-- Caption under the Web UI button: teal when it can be used, faint otherwise. -->
+        <Style Selector="TextBlock.webcap">
+            <Setter Property="Foreground" Value="{DynamicResource FaintBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.webcap.ready">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+
         <!-- Small gauge cards. -->
         <Style Selector="TextBlock.tag">
             <Setter Property="FontSize" Value="10.5"/>
@@ -386,6 +394,21 @@
                             </StackPanel>
                         </Button>
                     </Border>
+
+                    <!-- Web UI: opens llama-server's chat page once the model is loaded. Wrapped so the tooltip
+                         still shows while the button is disabled. -->
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="484,412,0,0" Width="66"
+                                Spacing="3" Background="Transparent" ToolTip.Tip="{Binding WebUiToolTip}">
+                        <Button Classes="webui" Width="58" Height="58" HorizontalAlignment="Center"
+                                Command="{Binding OpenWebUiCommand}"
+                                AutomationProperties.Name="Open the web UI in your browser">
+                            <Path Data="{StaticResource GlobeIcon}" Width="24" Height="24" Stretch="Uniform"
+                                  Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.6"
+                                  StrokeLineCap="Round" StrokeJoin="Round"/>
+                        </Button>
+                        <TextBlock Classes="webcap" Classes.ready="{Binding IsWebUiReady}" Text="Web UI"
+                                   FontSize="10.5" FontWeight="Medium" HorizontalAlignment="Center"/>
+                    </StackPanel>
 
                     <!-- Small gauges -->
                     <Grid Margin="24,500,24,0" Height="76" VerticalAlignment="Top">

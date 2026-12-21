@@ -67,6 +67,7 @@ public sealed partial class MainViewModel : ObservableObject
             _ => Editor is not null && !string.IsNullOrWhiteSpace(Editor.FileName));
         InitializeUpdateCommands();
         InitializeClusterCommands();
+        InitializeWebUiCommands();
         InitializeAutoTune();
         InitializeRecommended();
         InitializeBenchmark();
@@ -1239,6 +1240,7 @@ public sealed partial class MainViewModel : ObservableObject
         ApplyClaudeCodeCommand.RaiseCanExecuteChanged();
         ApplyKiloCommand.RaiseCanExecuteChanged();
         RestoreClaudeCodeCommand.RaiseCanExecuteChanged();
+        RefreshWebUi();
     }
 
     /// <summary>
