@@ -302,6 +302,16 @@ power added up, load averaged, hottest temperature). Hover the GPU gauge to see 
 card on its own. Best speeds and
 measured memory are kept in `run-history.json` next to the config (clear it in Setup).
 
+### Web UI button
+
+The round **Web UI** button beside Load / Stop opens llama-server's built-in chat page
+in your default browser, handy if you chat in the browser rather than through a coding
+agent. It lights up once the model has finished loading and the big button reads Stop.
+It opens `http://127.0.0.1:<port>/` (the profile's host when that isn't `0.0.0.0`), and
+follows `--host`, `--port`, `--api-prefix` and `--ssl-cert-file` (https) in Extra
+arguments. With `--no-webui` it stays off and its tooltip says why. If the profile uses
+`--api-key`, the page asks for the key.
+
 - Whenever the config changes, the app also (re)writes the native
   `config.ini` preset — see below.
 

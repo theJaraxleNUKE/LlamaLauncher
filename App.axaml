@@ -92,6 +92,9 @@
             <!-- Share icon for the top-bar Share button (24x24): three nodes joined by two links. -->
             <StreamGeometry x:Key="ShareIcon">F1 M15,5 A3,3 0 1 1 21,5 A3,3 0 1 1 15,5 Z M3,12 A3,3 0 1 1 9,12 A3,3 0 1 1 3,12 Z M15,19 A3,3 0 1 1 21,19 A3,3 0 1 1 15,19 Z M5.55,11.22 L17.55,4.22 L18.45,5.78 L6.45,12.78 Z M6.45,11.22 L18.45,18.22 L17.55,19.78 L5.55,12.78 Z</StreamGeometry>
 
+            <!-- Globe for the Web UI button beside Load / Stop (24x24, drawn as a stroke). -->
+            <StreamGeometry x:Key="GlobeIcon">M12,2.5 A9.5,9.5 0 1 1 11.99,2.5 Z M12,2.5 C8.6,5.2 8.6,18.8 12,21.5 M12,2.5 C15.4,5.2 15.4,18.8 12,21.5 M2.5,12 L21.5,12 M4,7.2 L20,7.2 M4,16.8 L20,16.8</StreamGeometry>
+
             <!-- Bundled fonts (SIL Open Font License, see Assets/Fonts). -->
             <FontFamily x:Key="UiFont">avares://LlamaLauncher/Assets/Fonts#Saira</FontFamily>
             <FontFamily x:Key="CondFont">avares://LlamaLauncher/Assets/Fonts#Saira Condensed</FontFamily>
@@ -215,6 +218,42 @@
         </Style>
         <Style Selector="Button.ignite:disabled">
             <Setter Property="Opacity" Value="0.55"/>
+        </Style>
+
+        <!-- The small round Web UI button beside Load / Stop. -->
+        <Style Selector="Button.webui">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="face" Background="{TemplateBinding Background}" CornerRadius="29"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Setter Property="Background">
+                <RadialGradientBrush GradientOrigin="50%,38%" Center="50%,38%" RadiusX="70%" RadiusY="70%">
+                    <GradientStop Color="#33405A" Offset="0"/>
+                    <GradientStop Color="#1B2333" Offset="1"/>
+                </RadialGradientBrush>
+            </Setter>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.webui:pointerover">
+            <Setter Property="Background">
+                <RadialGradientBrush GradientOrigin="50%,38%" Center="50%,38%" RadiusX="70%" RadiusY="70%">
+                    <GradientStop Color="#3E4D6B" Offset="0"/>
+                    <GradientStop Color="#202A3D" Offset="1"/>
+                </RadialGradientBrush>
+            </Setter>
+        </Style>
+        <Style Selector="Button.webui:disabled">
+            <Setter Property="BorderBrush" Value="#3F4E6B"/>
+            <Setter Property="Foreground" Value="#6E7E99"/>
+            <Setter Property="Opacity" Value="0.6"/>
         </Style>
 
         <!-- ===== Inputs ===== -->

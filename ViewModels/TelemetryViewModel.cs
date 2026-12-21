@@ -139,6 +139,9 @@ public sealed class TelemetryViewModel : ObservableObject, IDisposable
     public void OnServerStarting() => _idleHoldUntil = _clock.Elapsed.TotalSeconds + 30;
 
     /// <param name="gpus">nvidia-smi numbers of the GPUs the profile runs on; null or empty = all.</param>
+    /// <summary>The profile the running server was started with (a copy), or null when it is stopped.</summary>
+    internal ModelConfig? RunningConfig => _cfg;
+
     public void OnServerStarted(ModelConfig cfg, IReadOnlyCollection<int>? gpus = null)
     {
         _idleHoldUntil = double.NaN;
